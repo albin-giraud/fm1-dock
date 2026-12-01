@@ -31,3 +31,71 @@ jobs:
         cp build/modules/dronebox.dock out/
         python3 tools/hbmod.py --info out/dronebox.dock
       packages: out/*
+
+  # The firmware just built, in fm1-emu (joakimeriksson/fm1-emu: the FM-1's chip, instruction by instruction) on the
+  # runner: FM1_STRICT=1 charges every instruction its measured cycles, as on an FM-1, so a render() too slow for the
+  # audio interrupt shows here. The results (screens, sound, the host's log with its block timings) go to the
+  # dronebox-ci branch, one commit replacing the last, and to the run's "emulation" artifact.
+  emulate:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write        # the dronebox-ci branch
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683   # v4.2.2
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: out
+      - name: fm1-live (fm1-emu's latest release for Linux x86-64; else built from source)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          python3 -m pip install Pillow
+          mkdir -p ~/fm1emu && cd ~/fm1emu
+          names="$(gh release view -R joakimeriksson/fm1-emu --json tagName,assets -q '.tagName, .assets[].name' || true)"
+          echo "$names"
+          a="$(echo "$names" | grep -i fm1-live | grep -i linux | grep -iE 'x86|x64|amd64' | head -1 || true)"
+          if [ -n "$a" ]; then
+            gh release download -R joakimeriksson/fm1-emu -p "$a"
+            case "$a" in *.tar.gz|*.tgz) tar xzf "$a" ;; *.tar.xz) tar xJf "$a" ;; *.zip) unzip -q "$a" ;; esac
+            live="$(find "$PWD" -type f -name 'fm1-live*' ! -name '*.tar*' ! -name '*.zip' ! -name '*.tgz' | head -1)"
+          fi
+          if [ -z "$live" ]; then
+            sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libudev-dev pkg-config
+            git clone --depth 1 https://github.com/joakimeriksson/fm1-emu src
+            (cd src && cargo build --release -p fm1-live)
+            live="$PWD/src/target/release/fm1-live"
+          fi
+          chmod +x "$live"
+          ldd "$live" | grep "not found" && sudo apt-get install -y -q libasound2t64 || true
+          echo "FM1_LIVE=$live" >> "$GITHUB_ENV"
+      - name: Emulate
+        shell: bash
+        run: |
+          set -e
+          fw="$(ls out/dronebox*.fwsc | head -1)"
+          mkdir -p results
+          # boot: the screen before PLAY (the generous default timing)
+          python3 tools/dock.py emu --fwsc "$fw" --ms 2500 --out emu-boot | tee results/boot.txt
+          # play: PLAY at 3 s, PRESETS one click at 7 s (HYPNOSE), 11 s in all, as an FM-1 runs (strict)
+          FM1_STRICT=1 python3 tools/dock.py emu --fwsc "$fw" --ms 11000 \
+              --keys "3000:12,3100:12^,7000:e6:1" --out emu-play | tee results/play.txt
+          cp emu-boot/panel.png results/boot-panel.png; cp emu-boot/screen.png results/boot-screen.png 2>/dev/null || true
+          cp emu-play/panel.png results/play-panel.png; cp emu-play/screen.png results/play-screen.png 2>/dev/null || true
+          cp emu-play/audio.wav results/play.wav; cp emu-play/log.txt results/play-log.txt; cp emu-boot/log.txt results/boot-log.txt
+          echo "$GITHUB_SHA $fw" > results/build.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        if: always()
+        with:
+          name: emulation
+          path: results
+      - name: The results to the dronebox-ci branch
+        if: always()
+        run: |
+          cd results
+          git init -q && git checkout -q -b dronebox-ci
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "emulation of ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" dronebox-ci
