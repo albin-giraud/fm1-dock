@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# DRONEBOX (modules/dronebox): the module and a solo firmware (fm1-dock with DRONEBOX alone), built on GitHub by the
+# FM-1 community's shared workflow (zvenson/fm1-build), which fetches JieLi's toolchain and SDK itself: nothing to
+# install locally.
+#   a push to the dronebox branch, or Actions -> dronebox -> Run workflow: a build; its files are the run's
+#     "packages" artifact (dronebox.fwsc, dronebox.dock, SHA256SUMS)
+#   a tag dronebox-vX.Y: the same, published as the release of that tag (dronebox-X.Y.fwsc)
+# The tags do not match release.yml's v*, and the branch is not main (pages.yml): fm1-dock's own workflows stay quiet.
+name: dronebox
+on:
+  push:
+    branches: [dronebox]
+    tags: ["dronebox-v*"]
+  workflow_dispatch:
+jobs:
+  build:
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write        # the release, on a tag
+      id-token: write        # the attestation's signing certificate
+      attestations: write
+    with:
+      build: |
+        set -e
+        rel=()
+        if [ "$GITHUB_REF_TYPE" = tag ]; then rel=(--release "${GITHUB_REF_NAME#dronebox-v}"); fi
+        python3 tools/build.py --modules modules/dronebox --only --name dronebox --app-name DRONEBOX \
+            --identity FM-1_948 "${rel[@]}"
+        mkdir -p out
+        cp build/dronebox*.fwsc out/
+        cp build/modules/dronebox.dock out/
+        python3 tools/hbmod.py --info out/dronebox.dock
+      packages: out/*

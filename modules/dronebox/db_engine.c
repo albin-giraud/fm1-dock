@@ -1,0 +1,272 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* DRONEBOX engine (db_engine.h). The comments name dsp.js's parts so the two can be read side by side. */
+#include "db_engine.h"
+#include "db_math.h"
+
+#define SRF ((float)DB_SR)
+#define DQ 8192.0f                              /* the delay's int16 scale: +-4.0 fits */
+#define KLEN ((uint32_t)(DB_SR * 6 / 10))       /* kick: 0.6 s */
+#define KATK 66u                                /* 1.5 ms */
+
+static float sm, dsm, dlp, hp_a, k_da, k_dp, a_coef;
+
+static uint32_t rnd_next(db_t *d)
+{
+    uint32_t x = d->rnd;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return d->rnd = x;
+}
+static float rnd01(db_t *d) { return (float)(rnd_next(d) >> 8) * (1.0f / 16777216.0f); }
+
+static void zero(void *p, uint32_t n)
+{
+    uint8_t *b = (uint8_t *)p;
+    while (n--) *b++ = 0;
+}
+
+void db_init(db_t *d, uint32_t seed)
+{
+    uint32_t k;
+    zero(d, sizeof *d);
+    d->rnd = seed ? seed : 0x9E3779B9u;
+    for (k = 0; k < 3; k++) d->ph[k] = (uint32_t)(rnd01(d) * 4294967040.0f);
+    d->f[0] = 55.0f; d->f[1] = 82.0f; d->f[2] = 110.0f;
+    for (k = 0; k < 3; k++) d->g[k] = 0.3f;
+    d->g[3] = 0.5f; d->m = 0.7f;
+    d->first = 1; d->step = -1; d->step_now = -1;
+    d->env = 1.0f; d->env_pk = 1.0f; d->vca = 1.0f;
+    d->cut_s = 0.6f; d->gg = 0.0f; d->kk = 2.0f;
+    d->kt = 0xFFFFFFFFu; d->gain_s = 1.0f;
+    d->p.f[0] = 55.0f; d->p.f[1] = 82.0f; d->p.f[2] = 110.0f;
+    for (k = 0; k < 3; k++) d->p.g[k] = 0.3f;
+    d->p.g[3] = 0.5f; d->p.master = 0.7f; d->p.bpm = 128; d->p.dtime = 3; d->p.sweep_bars = 8;
+    d->p.dec = 0.35f; d->p.cut = 0.6f; d->p.res = 0.3f; d->p.env_amt = 0.4f; d->p.kick_lvl = 0.8f; d->p.gain = 1.0f;
+    for (k = 0; k < 16; k++) d->p.step_on[k] = 1;
+    d->pb[0] = d->pb[1] = d->p;
+    sm = -db_expm1f(-1.0f / (0.025f * SRF));
+    dsm = -db_expm1f(-1.0f / (0.08f * SRF));
+    dlp = -db_expm1f(-DB_2PI * 3500.0f / SRF);
+    hp_a = db_expf(-DB_2PI * 25.0f / SRF);
+    k_da = db_expf(-1.0f / (0.2f * SRF));
+    k_dp = db_expf(-1.0f / (0.016f * SRF));
+    a_coef = -db_expm1f(-1.0f / (0.0007f * SRF));
+}
+
+void db_set(db_t *d, const db_params_t *p)
+{
+    uint32_t nxt = d->cur ^ 1u;                 /* the buffer the interrupt is not reading */
+    d->pb[nxt] = *p;
+    d->cur = nxt;                               /* one word: atomic */
+}
+void db_reset(db_t *d) { d->req_reset++; }
+void db_snap(db_t *d) { d->req_snap++; }
+
+static float level(const db_t *d, const uint8_t *s)
+{
+    uint32_t idx = (uint32_t)s[0] | (uint32_t)s[1] << 1 | (uint32_t)s[2] << 2;
+    return d->g[0] * s[0] + d->g[1] * s[1] + d->g[2] * s[2] + d->g[3] * d->p.bits[idx];
+}
+
+static float softclip(float x)
+{
+    float a = db_absf(x);
+    if (a <= 0.6f) return x;
+    a = 0.6f + 0.4f * db_tanhf((a - 0.6f) * 2.5f);
+    return x < 0.0f ? -a : a;
+}
+
+static int16_t q16(float x)
+{
+    x *= DQ;
+    if (x > 32767.0f) x = 32767.0f;
+    if (x < -32767.0f) x = -32767.0f;
+    return (int16_t)x;
+}
+
+void db_process(db_t *d, float *outl, float *outr, uint32_t n)
+{
+    db_params_t *p = &d->p;
+    uint32_t i, k, inc;
+    float d_coef;
+
+    /* the main loop's latest parameters, then its requests (dsp.js set(): reset before snap) */
+    *p = d->pb[d->cur];
+    if (d->req_reset != d->seen_reset) {
+        d->seen_reset = d->req_reset;
+        d->bi = 0; d->bi60 = 0; d->bf = 0; d->first = 1; d->step = -1;
+        for (k = 0; k < 3; k++)
+            if (p->mult_q[k]) { d->ph[k] = 0; d->s[k] = 1; }
+        d->env = 0.0f; d->atk = 0; d->kt = 0xFFFFFFFFu;
+    }
+    if (d->req_snap != d->seen_snap) {
+        d->seen_snap = d->req_snap;
+        for (k = 0; k < 3; k++) d->f[k] = p->f[k];
+        for (k = 0; k < 4; k++) d->g[k] = p->g[k];
+        d->m = p->master; d->cut_s = p->cut; d->gain_s = p->gain; d->fb_s = p->fb; d->dmix_s = p->dmix;
+        d->dts = (float)p->dtime * 60.0f / (float)p->bpm / 4.0f * SRF;
+    }
+
+    d_coef = db_expf(-1.0f / ((0.008f * db_exp2f(p->dec * 7.0f)) * SRF));
+    inc = p->bpm < 20 ? 20u : p->bpm > 300 ? 300u : (uint32_t)p->bpm;   /* of DB_BEAT per frame */
+
+    for (i = 0; i < n; i++) {
+        float ev_fr[6], cur, raw, hy, tot, x, cp = 0.0f, cc = 0.0f;
+        uint8_t ev_k[6], ev_v[6];
+        uint32_t nev = 0, bf0 = d->bf, carry;
+        float bff;
+
+        if ((d->cnt++ & 255u) == 0u && p->drift)
+            for (k = 0; k < 3; k++) {
+                d->dr[k] += (rnd01(d) - 0.5f) * 0.0012f;
+                d->dr[k] *= 0.995f;
+            }
+        for (k = 0; k < 3; k++) d->f[k] += (p->f[k] * (1.0f + d->dr[k]) - d->f[k]) * sm;
+        for (k = 0; k < 4; k++) d->g[k] += (p->g[k] - d->g[k]) * sm;
+        d->m += (p->master - d->m) * sm;
+
+        /* horloge */
+        d->bf = bf0 + inc;
+        carry = d->bf >= DB_BEAT;
+        if (carry) { d->bf -= DB_BEAT; d->bi++; if (++d->bi60 == 60u) d->bi60 = 0; }
+        if (carry || d->bf / (DB_BEAT / 4u) != bf0 / (DB_BEAT / 4u) || d->step < 0) {
+            int32_t si = (int32_t)(((d->bi & 3u) << 2) | (d->bf / (DB_BEAT / 4u)));
+            d->step = si;
+            if (p->step_on[si]) { d->env_pk = p->step_acc[si] ? 1.0f : 0.62f; d->atk = 1; }
+        }
+        if ((carry || d->first) && p->kick_on) d->kt = 0;
+        d->first = 0;
+        bff = (float)d->bf * (1.0f / (float)DB_BEAT);
+
+        /* oscillateurs (audio libre ou calés sur le tempo), in integer phase: no drift from float sums */
+        for (k = 0; k < 3; k++) {
+            uint32_t q = p->mult_q[k], ph0 = d->ph[k], ph1, dph, cyc, fall;
+            if (q) {                            /* p/q cycles a beat: of q x DB_BEAT, from the clock itself */
+                cyc = q * DB_BEAT;
+                ph1 = ((d->bi60 * DB_BEAT + d->bf) * p->mult_p[k]) % cyc;
+                dph = ph1 >= ph0 ? ph1 - ph0 : ph1 + cyc - ph0;
+                fall = cyc / 2u;
+                if (ph0 >= cyc || dph == 0u || dph > cyc / 20u * 9u) {     /* du <= 0 or > 0.45: resync */
+                    d->ph[k] = ph1; d->s[k] = ph1 < fall ? 1 : 0;
+                    continue;
+                }
+                d->ph[k] = ph1;
+                if (ph0 < fall && (ph1 >= fall || ph1 < ph0)) { ev_fr[nev] = (float)(fall - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 0; }
+                if (ph1 < ph0) { ev_fr[nev] = (float)(cyc - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 1; }
+            } else {                            /* free: of 2^32 */
+                float fi = d->f[k] * (4294967296.0f / SRF);
+                if (fi <= 0.0f || fi > 1932735283.0f) {   /* du <= 0 or > 0.45 */
+                    d->ph[k] = ph0 + (fi > 0.0f ? (uint32_t)fi : 0u);
+                    d->s[k] = d->ph[k] < 2061584302u ? 1 : 0;
+                    continue;
+                }
+                dph = (uint32_t)fi;
+                ph1 = ph0 + dph;
+                d->ph[k] = ph1;
+                fall = 2061584302u;             /* duty 0.48 */
+                if (ph0 < fall && (ph1 >= fall || ph1 < ph0)) { ev_fr[nev] = (float)(fall - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 0; }
+                if (ph1 < ph0) { ev_fr[nev] = (float)(0u - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 1; }
+            }
+        }
+        if (nev) {
+            uint32_t a, b;
+            for (a = 1; a < nev; a++)           /* in time order */
+                for (b = a; b > 0 && ev_fr[b - 1] > ev_fr[b]; b--) {
+                    float tf = ev_fr[b]; uint8_t tk = ev_k[b], tv = ev_v[b];
+                    ev_fr[b] = ev_fr[b - 1]; ev_k[b] = ev_k[b - 1]; ev_v[b] = ev_v[b - 1];
+                    ev_fr[b - 1] = tf; ev_k[b - 1] = tk; ev_v[b - 1] = tv;
+                }
+            for (a = 0; a < nev; a++) {         /* each step band-limited (polyBLEP-like, as dsp.js) */
+                float before, dl, fr = ev_fr[a];
+                if (d->s[ev_k[a]] == ev_v[a]) continue;
+                before = level(d, d->s);
+                d->s[ev_k[a]] = ev_v[a];
+                dl = level(d, d->s) - before;
+                if (dl != 0.0f) { cp += dl * (1.0f - fr) * (1.0f - fr) * 0.5f; cc -= dl * fr * fr * 0.5f; }
+            }
+        }
+        cur = level(d, d->s) + cc;
+        raw = d->prev + cp;
+        d->prev = cur;
+        d->hist[(uint32_t)d->s[0] | (uint32_t)d->s[1] << 1 | (uint32_t)d->s[2] << 2]++;
+        hy = hp_a * (d->hy + raw - d->hx);
+        d->hx = raw; d->hy = hy;
+        tot = d->g[0] + d->g[1] + d->g[2] + d->g[3];
+        x = hy * 0.6f / (tot > 0.25f ? tot : 0.25f);    /* niveau compensé selon les sources ouvertes */
+
+        /* enveloppe de la séquence */
+        if (d->atk) { d->env += (d->env_pk - d->env) * a_coef; if (d->env >= d->env_pk * 0.97f) d->atk = 0; }
+        else d->env *= d_coef;
+        d->vca += ((p->vca_on ? d->env : 1.0f) - d->vca) * 0.02f;
+
+        /* filtre (SVF à trapèzes) */
+        d->cut_s += (p->cut - d->cut_s) * sm;
+        if (p->fmode != DB_F_OFF) {
+            float v1, v2;
+            if ((i & 15u) == 0u) {              /* coefficients tous les 16 échantillons */
+                float lfo = 0.0f, fc;
+                if (p->sweep > 0.0f) {
+                    uint32_t per = 4u * (uint32_t)p->sweep_bars;
+                    lfo = db_sinf(DB_2PI * ((float)(d->bi % per) + bff) / (float)per) * p->sweep * 2.0f;
+                }
+                fc = 40.0f * db_exp2f(d->cut_s * 9.0f + p->env_amt * (p->vca_on ? d->env : 0.0f) * 4.0f + lfo);
+                if (fc > SRF * 0.45f) fc = SRF * 0.45f;
+                d->gg = db_tanf(DB_PI * fc / SRF);
+                d->kk = 2.0f - 1.9f * p->res;
+            }
+            v1 = (d->ic1 + d->gg * (x - d->ic2)) / (1.0f + d->gg * (d->gg + d->kk));
+            v2 = d->ic2 + d->gg * v1;
+            d->ic1 = 2.0f * v1 - d->ic1;
+            d->ic2 = 2.0f * v2 - d->ic2;
+            x = p->fmode == DB_F_BP ? v1 * d->kk * 1.6f : v2 * (1.0f - p->res * 0.45f);
+        }
+        d->gain_s += (p->gain - d->gain_s) * sm;
+        x *= d->vca * d->gain_s;
+
+        /* delay ping-pong calé sur le tempo */
+        {
+            float rp, fr, rl, rr, ol, orr;
+            uint32_t i0, i1;
+            d->fb_s += (p->fb - d->fb_s) * sm;
+            d->dmix_s += (p->dmix - d->dmix_s) * sm;
+            d->dts += ((float)p->dtime * 60.0f / (float)p->bpm / 4.0f * SRF - d->dts) * dsm;
+            if (d->dts > (float)(DB_DL - 2)) d->dts = (float)(DB_DL - 2);
+            rp = (float)d->w - d->dts;
+            if (rp < 0.0f) rp += (float)DB_DL;
+            i0 = (uint32_t)rp;
+            fr = rp - (float)i0;
+            if (i0 >= DB_DL) i0 -= DB_DL;
+            i1 = i0 + 1u == DB_DL ? 0u : i0 + 1u;
+            rl = ((float)d->buf_l[i0] + ((float)d->buf_l[i1] - (float)d->buf_l[i0]) * fr) * (1.0f / DQ);
+            rr = ((float)d->buf_r[i0] + ((float)d->buf_r[i1] - (float)d->buf_r[i0]) * fr) * (1.0f / DQ);
+            d->lp_l += (rl - d->lp_l) * dlp;
+            d->lp_r += (rr - d->lp_r) * dlp;
+            d->buf_l[d->w] = q16(x + d->fb_s * d->lp_r);
+            d->buf_r[d->w] = q16(d->fb_s * d->lp_l);
+            if (++d->w == DB_DL) d->w = 0;
+            ol = x + d->dmix_s * rl;
+            orr = x + d->dmix_s * rr;
+
+            /* kick */
+            if (d->kt < KLEN) {
+                float fq, kv;
+                if (d->kt == 0) { d->ka = 1.0f; d->kp = 1.0f; }
+                fq = 45.0f + 230.0f * d->kp;
+                d->kph += (uint32_t)(fq * (4294967296.0f / SRF));
+                d->ka *= k_da; d->kp *= k_dp;
+                kv = db_sinf(DB_2PI * (float)(d->kph >> 8) * (1.0f / 16777216.0f)) * d->ka * (d->kt < KATK ? (float)d->kt / (float)KATK : 1.0f) * p->kick_lvl * 0.55f;
+                ol += kv; orr += kv;
+                d->kt++;
+            }
+            ol = softclip(ol * d->m);
+            orr = softclip(orr * d->m);
+            outl[i] = ol;
+            if (outr) outr[i] = orr;
+            if (++d->scope_div >= 12u) {        /* the scope: one frame in twelve (160 points: 44 ms) */
+                d->scope_div = 0;
+                d->scope[d->scope_w & 255u] = (int8_t)(ol > 1.0f ? 127 : ol < -1.0f ? -127 : (int32_t)(ol * 127.0f));
+                d->scope_w++;
+            }
+        }
+    }
+    d->step_now = d->step;
+}
