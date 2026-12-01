@@ -93,10 +93,14 @@ static void defaults(void)
 }
 
 /* ---- the presets (the artifact's PRESETS: each sets only what it names) ---- */
-#define NPRE 9
+#define NPRE 17
 static const char *const PRE_NAME[NPRE] = {"HYPNOSE", "POLYRYTHMIE 3:4", "METALLIQUE", "PULSATION SOURDE",
-                                          "MORSE ATONAL", "DRONE D'ORIGINE", "AUTOMATE", "MAREE NOIRE", "MECANIQUE"};
-static const char *const PRE_SHORT[NPRE] = {"HYPNOSE", "POLYRYTHMIE", "METALLIQUE", "PULSATION", "MORSE", "ORIGINE", "AUTOMATE", "MAREE NOIRE", "MECANIQUE"};
+                                          "MORSE ATONAL", "DRONE D'ORIGINE", "AUTOMATE", "MAREE NOIRE", "MECANIQUE",
+                                          "ACIDE MINIMAL", "CHAMBRE SOURDE", "ANALOGUE TORDU", "AMBIANT 85",
+                                          "PLANETAIRE", "GRAVITE", "MOTEUR TRIBAL", "SALLE COMBLE"};
+static const char *const PRE_SHORT[NPRE] = {"HYPNOSE", "POLYRYTHMIE", "METALLIQUE", "PULSATION", "MORSE", "ORIGINE", "AUTOMATE", "MAREE NOIRE", "MECANIQUE",
+                                            "ACIDE MINIMAL", "CHAMBRE SOURDE", "ANALOGUE TORDU", "AMBIANT 85",
+                                            "PLANETAIRE", "GRAVITE", "MOTEUR TRIBAL", "SALLE COMBLE"};
 static void set_osc(float p0, float p1, float p2, uint8_t m0, uint8_t m1, uint8_t m2)
 {
     S.pot[0] = p0; S.pot[1] = p1; S.pot[2] = p2;
@@ -110,10 +114,141 @@ static void set_flt(uint8_t mode, float cut, float res, float env, float sweep, 
 static void set_steps(const char *s) { S.step_on = steps16(s, 0); S.step_acc = steps16(s, 1); }
 static uint8_t cap_index(uint32_t nf) { uint8_t i; for (i = 0; i < 4; i++) if (CAPS[i] == nf) return i; return 0; }
 
+/* the presets after the matrix's: each starts from the defaults (nothing kept from what played before) and sets
+   the kick too */
+static void base(void)
+{
+    uint8_t page = S.page, preset = S.preset;
+    defaults();
+    S.page = page; S.preset = preset;
+}
+static void kick(float lvl, float tone, float dec, float punch, float duck)
+{
+    S.kick_on = 1; S.kick_lvl = lvl; S.kick_tone = tone; S.kick_dec = dec; S.kick_punch = punch; S.duck = duck;
+}
+static void lfo(uint32_t k, float rate, float shape, int sync)
+{
+    S.lfo_rate[k] = rate; S.lfo_shape[k] = shape;
+    if (sync) S.lfo_sync = (uint8_t)(S.lfo_sync | 1u << k); else S.lfo_sync = (uint8_t)(S.lfo_sync & ~(1u << k));
+}
+#define DIV(i) ((float)(i) / 13.0f)             /* a synced oscillator's pot for division i (DIV_NAME) */
+#define LDIV(i) ((float)(i) / 12.0f)            /* a synced LFO's rate for division i (LFO_BEATS_NAME) */
+
 static void apply_preset(uint32_t i)
 {
     mtx_clear();                                /* the artifact's six: no modulation, as they were */
     switch (i) {
+    /* -- after Plastikman: minimal acid, dub space, few events and a lot of resonance -- */
+    case 9: {                                   /* ACIDE MINIMAL: an A1 square under a screaming low-pass, dub delay */
+        static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
+        base(); S.bpm = 128; S.cap_i = cap_index(100);
+        set_osc(0.622f, DIV(9), DIV(5), M_AUDIO, M_SYNC, M_SYNC); S.bits = bits8(B);   /* A1, 1/16, 3/16 */
+        set_vol(0.7f, 0.0f, 0.0f, 0.45f); S.vca_on = 1; set_steps("X.xX..x.X.x..xX."); S.dec = 0.28f;
+        set_flt(DB_F_LP, 0.40f, 0.88f, 0.8f, 0.0f, 8); S.dtime = 3; S.fb = 0.55f; S.dmix = 0.3f; S.gain = 0.85f;
+        kick(1.1f, 0.334f, 0.374f, 0.35f, 0.25f);                                       /* 48 Hz, 0.22 s, tight */
+        mtx(0, DB_S_LFO1, DB_D_CUT, 35, 0); lfo(0, LDIV(1), 0.25f, 1);                /* 8 bars, triangle */
+        mtx(1, DB_S_ALEA, DB_D_RES, 12, 0); S.alea = 0.338f;                           /* 0.3 Hz */
+        mtx(2, DB_S_SEQ, DB_D_CUT, 15, 0);
+        mtx(3, DB_S_KICK, DB_D_MUX, -30, 0);
+        return;
+    }
+    case 10: {                                  /* CHAMBRE SOURDE: deep, sparse, a long dub tail, the kick as the room */
+        static const uint8_t B[8] = {0, 1, 0, 1, 0, 0, 1, 1};
+        base(); S.bpm = 124; S.cap_i = cap_index(100); S.drift = 1;
+        set_osc(0.385f, DIV(4), 0.5f, M_AUDIO, M_SYNC, M_SLOW); S.bits = bits8(B);     /* D1, 1/4, slow */
+        set_vol(0.3f, 0.0f, 0.0f, 0.85f); S.vca_on = 1; set_steps("..X.....X.....x."); S.dec = 0.55f;
+        set_flt(DB_F_LP, 0.36f, 0.62f, 0.5f, 0.0f, 8); S.dtime = 6; S.fb = 0.7f; S.dmix = 0.45f; S.gain = 0.8f;
+        kick(1.1f, 0.141f, 0.677f, 0.2f, 0.45f);                                        /* 40 Hz, 0.5 s, round */
+        mtx(0, DB_S_MAREE, DB_D_CUT, 40, 0); S.tide_i = 3;                             /* 64 bars */
+        mtx(1, DB_S_ALEA, DB_D_DTIME, 8, 0); S.alea = 0.262f;                          /* tape wow, 0.2 Hz */
+        mtx(2, DB_S_LFO1, DB_D_PAN, 60, 0); lfo(0, 0.181f, 0.0f, 0);                  /* 0.07 Hz */
+        mtx(3, DB_S_KICK, DB_D_MUX, -60, 0);
+        return;
+    }
+    /* -- after Aphex Twin: detuned, crooked, acid that never plays the same bar twice -- */
+    case 11: {                                  /* ANALOGUE TORDU: two squares beating a third of a semitone apart */
+        static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
+        base(); S.bpm = 136; S.cap_i = cap_index(47); S.drift = 1;
+        set_osc(0.530f, 0.547f, DIV(10), M_AUDIO, M_AUDIO, M_SYNC); S.bits = bits8(B);  /* G2, G2 +50 c, 1/16 T */
+        set_vol(0.4f, 0.3f, 0.0f, 0.8f); S.vca_on = 1; set_steps("XxX.xX.xX.Xx.x.X"); S.dec = 0.2f;
+        set_flt(DB_F_BP, 0.48f, 0.75f, 0.6f, 0.0f, 8); S.dtime = 3; S.fb = 0.4f; S.dmix = 0.25f; S.gain = 0.8f;
+        kick(1.1f, 0.45f, 0.421f, 0.8f, 0.3f);                                          /* 54 Hz, 0.25 s, crunchy */
+        mtx(0, DB_S_CHAOS, DB_D_OSC1, 10, 0); S.chaos = 0.967f;                        /* r 3.98 */
+        mtx(1, DB_S_CHAOS, DB_D_BITS, 35, DB_S_LFO2);
+        mtx(2, DB_S_LFO2, DB_D_CUT, 30, 0); lfo(1, LDIV(10), 0.75f, 1);               /* 3/16, square */
+        mtx(3, DB_S_LFO1, DB_D_DTIME, 10, 0); lfo(0, 0.834f, 1.0f, 0);                /* 6.5 Hz S&H: glitches */
+        mtx(4, DB_S_ALEA, DB_D_PAN, 45, 0); S.alea = 0.566f;                           /* 1 Hz */
+        return;
+    }
+    case 12: {                                  /* AMBIANT 85: a D minor chord on worn tape, no beat */
+        static const uint8_t B[8] = {0, 0, 0, 1, 0, 1, 1, 1};
+        base(); S.bpm = 90; S.cap_i = cap_index(22); S.drift = 1;
+        set_osc(0.287f, 0.416f, 0.557f, M_AUDIO, M_AUDIO, M_AUDIO); S.bits = bits8(B);  /* D3, F3, A3 */
+        set_vol(0.5f, 0.45f, 0.4f, 0.25f); S.vca_on = 0; S.kick_on = 0;
+        set_flt(DB_F_LP, 0.45f, 0.3f, 0.0f, 0.0f, 8); S.dtime = 6; S.fb = 0.65f; S.dmix = 0.5f; S.gain = 0.45f;
+        mtx(0, DB_S_LFO1, DB_D_OSC2, 1, 0); lfo(0, 0.2f, 0.0f, 0);                    /* 0.08 Hz: wow */
+        mtx(1, DB_S_LFO2, DB_D_OSC3, -1, 0); lfo(1, 0.246f, 0.25f, 0);                /* 0.11 Hz */
+        mtx(2, DB_S_ALEA, DB_D_DTIME, 12, 0); S.alea = 0.338f;                         /* tape flutter */
+        mtx(3, DB_S_MAREE, DB_D_CUT, 30, 0); S.tide_i = 2;                             /* 32 bars */
+        mtx(4, DB_S_MAREE, DB_D_WIDTH, -30, 0);
+        mtx(5, DB_S_ALEA, DB_D_PAN, 40, 0);
+        return;
+    }
+    /* -- after Luke Slater (Planetary Assault Systems): hypnotic, metallic, a loop that drives -- */
+    case 13: {                                  /* PLANETAIRE: two metal squares (A#3, E4) rolling in 16ths */
+        static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
+        base(); S.bpm = 133; S.cap_i = cap_index(22);
+        set_osc(0.588f, 0.739f, DIV(9), M_AUDIO, M_AUDIO, M_SYNC); S.bits = bits8(B);
+        set_vol(0.25f, 0.25f, 0.0f, 0.9f); S.vca_on = 1; set_steps("XxxXxxXxXxxXxxXx"); S.dec = 0.18f;
+        set_flt(DB_F_BP, 0.6f, 0.65f, 0.3f, 0.0f, 8); S.dtime = 2; S.fb = 0.35f; S.dmix = 0.2f; S.gain = 0.5f;
+        kick(1.4f, 0.38f, 0.488f, 0.6f, 0.35f);                                         /* 50 Hz, 0.3 s */
+        mtx(0, DB_S_LFO1, DB_D_CUT, 25, 0); lfo(0, LDIV(3), 0.25f, 1);                /* 2 bars, triangle */
+        mtx(1, DB_S_SEQ, DB_D_WIDTH, 40, 0);
+        mtx(2, DB_S_KICK, DB_D_MUX, -40, 0);
+        mtx(3, DB_S_ALEA, DB_D_OSC2, 2, 0); S.alea = 0.435f;                           /* 0.5 Hz */
+        return;
+    }
+    case 14: {                                  /* GRAVITE: a low E1 pumping under the kick, its pattern turning */
+        static const uint8_t B[8] = {0, 0, 0, 1, 0, 1, 1, 1};
+        base(); S.bpm = 135; S.cap_i = cap_index(100);
+        set_osc(0.462f, 0.3f, DIV(8), M_AUDIO, M_SLOW, M_SYNC); S.bits = bits8(B);     /* E1, slow, 1/8 T */
+        set_vol(0.45f, 0.0f, 0.0f, 0.85f); S.vca_on = 1; set_steps("X.XxX.XxX.XxX.Xx"); S.dec = 0.25f;
+        set_flt(DB_F_LP, 0.4f, 0.5f, 0.55f, 0.0f, 8); S.dtime = 3; S.fb = 0.45f; S.dmix = 0.2f; S.gain = 0.6f;
+        kick(1.5f, 0.25f, 0.594f, 0.5f, 0.5f);                                          /* 44 Hz, 0.4 s, pumping */
+        mtx(0, DB_S_CHAOS, DB_D_BITS, 40, 0); S.chaos = 0.333f;                        /* r 3.6: a cycle, not chaos */
+        mtx(1, DB_S_LFO1, DB_D_CUT, 30, 0); lfo(0, LDIV(2), 0.5f, 1);                 /* 4 bars, saw */
+        mtx(2, DB_S_MUX, DB_D_OSC1, 6, 0);
+        mtx(3, DB_S_KICK, DB_D_RES, -25, 0);
+        return;
+    }
+    /* -- after Carl Cox: driving, percussive, the kick in front, built for a big room -- */
+    case 15: {                                  /* MOTEUR TRIBAL: a C3 square, plucked through the band-pass like a drum,
+                                                   cut up by two synced clocks */
+        static const uint8_t B[8] = {0, 1, 0, 1, 1, 0, 1, 0};
+        base(); S.bpm = 134; S.cap_i = cap_index(47);
+        set_osc(0.673f, DIV(5), DIV(6), M_AUDIO, M_SYNC, M_SYNC); S.bits = bits8(B);   /* C3, 3/16, 1/4 T */
+        set_vol(0.55f, 0.0f, 0.0f, 0.8f); S.vca_on = 1; set_steps("x.Xxx.Xxx.Xxx.Xx"); S.dec = 0.15f;
+        set_flt(DB_F_BP, 0.50f, 0.55f, 0.6f, 0.0f, 8); S.dtime = 2; S.fb = 0.25f; S.dmix = 0.12f; S.gain = 0.85f;
+        kick(1.3f, 0.42f, 0.488f, 0.75f, 0.4f);                                         /* 52 Hz, 0.3 s, punchy */
+        mtx(0, DB_S_LFO1, DB_D_CUT, 20, 0); lfo(0, LDIV(5), 1.0f, 1);                 /* 1 bar, S&H */
+        mtx(1, DB_S_ALEA, DB_D_PAN, 50, 0); S.alea = 0.566f;
+        mtx(2, DB_S_SEQ, DB_D_RES, 20, 0);
+        mtx(3, DB_S_CHAOS, DB_D_BITS, 15, 0); S.chaos = 0.717f;                        /* r 3.83: a window of order */
+        return;
+    }
+    case 16: {                                  /* SALLE COMBLE: an offbeat F#1 bass, a 16-bar filter build */
+        static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
+        base(); S.bpm = 132; S.cap_i = cap_index(100);
+        set_osc(0.531f, DIV(7), DIV(9), M_AUDIO, M_SYNC, M_SYNC); S.bits = bits8(B);   /* F#1, 1/8, 1/16 */
+        set_vol(0.6f, 0.0f, 0.0f, 0.6f); S.vca_on = 1; set_steps("..X...X...X...X."); S.dec = 0.3f;
+        set_flt(DB_F_LP, 0.38f, 0.6f, 0.6f, 0.0f, 8); S.dtime = 3; S.fb = 0.35f; S.dmix = 0.2f; S.gain = 0.8f;
+        kick(1.3f, 0.40f, 0.545f, 0.7f, 0.45f);                                         /* 51 Hz, 0.35 s */
+        mtx(0, DB_S_MAREE, DB_D_CUT, 55, 0); S.tide_i = 1;                             /* 16 bars */
+        mtx(1, DB_S_MAREE, DB_D_FB, 30, 0);
+        mtx(2, DB_S_KICK, DB_D_RES, -30, 0);
+        mtx(3, DB_S_ALEA, DB_D_PAN, 30, 0); S.alea = 0.435f;
+        return;
+    }
     case 6: {                                   /* AUTOMATE: the circuit modulates itself (the mux's address -> the oscillators) */
         static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
         S.bpm = 118; set_osc(0.35f, 0.55f, 0.70f, M_AUDIO, M_AUDIO, M_AUDIO); S.bits = bits8(B);
