@@ -46,7 +46,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: packages
-          path: out
+          path: pkg
       - name: fm1-live (fm1-emu's latest release for Linux x86-64; else built from source)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,7 +56,7 @@ jobs:
           mkdir -p ~/fm1emu && cd ~/fm1emu
           names="$(gh release view -R joakimeriksson/fm1-emu --json tagName,assets -q '.tagName, .assets[].name' || true)"
           echo "$names"
-          a="$(echo "$names" | grep -i fm1-live | grep -i linux | grep -iE 'x86|x64|amd64' | head -1 || true)"
+          a="$(echo "$names" | grep -iE '^fm1-emu-.*linux-(x86_64|x64|amd64)' | head -1 || true)"
           if [ -n "$a" ]; then
             gh release download -R joakimeriksson/fm1-emu -p "$a"
             case "$a" in *.tar.gz|*.tgz) tar xzf "$a" ;; *.tar.xz) tar xJf "$a" ;; *.zip) unzip -q "$a" ;; esac
@@ -75,8 +75,9 @@ jobs:
         shell: bash
         run: |
           set -e
-          fw="$(ls out/dronebox*.fwsc | head -1)"
           mkdir -p results
+          fw="$(find pkg -name 'dronebox*.fwsc' | head -1)"
+          echo "firmware: $fw"
           # boot: the screen before PLAY (the generous default timing)
           python3 tools/dock.py emu --fwsc "$fw" --ms 2500 --out emu-boot | tee results/boot.txt
           # play: PLAY at 3 s, PRESETS one click at 7 s (HYPNOSE), 11 s in all, as an FM-1 runs (strict)
@@ -94,7 +95,8 @@ jobs:
       - name: The results to the dronebox-ci branch
         if: always()
         run: |
-          cd results
+          mkdir -p results && cd results
+          [ -n "$(ls -A)" ] || echo "no results: the emulation stopped before any" > README.txt
           git init -q && git checkout -q -b dronebox-ci
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com add -A
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "emulation of ${GITHUB_SHA::7}"
