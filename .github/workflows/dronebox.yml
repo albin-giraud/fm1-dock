@@ -80,9 +80,9 @@ jobs:
           echo "firmware: $fw"
           # boot: the screen before PLAY (the generous default timing)
           python3 tools/dock.py emu --fwsc "$fw" --ms 2500 --out emu-boot | tee results/boot.txt
-          # play: PLAY at 3 s, PRESETS one click at 7 s (HYPNOSE), 11 s in all, as an FM-1 runs (strict)
+          # play: PLAY at 3 s, PRESETS one click at 7 s (HYPNOSE), ARP at 9 s (the KICK page), 11 s in all, strict
           FM1_STRICT=1 python3 tools/dock.py emu --fwsc "$fw" --ms 11000 \
-              --keys "3000:12,3100:12^,7000:e6:1" --out emu-play | tee results/play.txt
+              --keys "3000:12,3100:12^,7000:e6:1,9000:10,9100:10^" --out emu-play | tee results/play.txt
           cp emu-boot/panel.png results/boot-panel.png; cp emu-boot/screen.png results/boot-screen.png 2>/dev/null || true
           cp emu-play/panel.png results/play-panel.png; cp emu-play/screen.png results/play-screen.png 2>/dev/null || true
           cp emu-play/audio.wav results/play.wav; cp emu-play/log.txt results/play-log.txt; cp emu-boot/log.txt results/boot-log.txt

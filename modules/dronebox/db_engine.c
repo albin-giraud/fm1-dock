@@ -5,10 +5,10 @@
 
 #define SRF ((float)DB_SR)
 #define DQ 8192.0f                              /* the delay's int16 scale: +-4.0 fits */
-#define KLEN ((uint32_t)(DB_SR * 6 / 10))       /* kick: 0.6 s */
+#define KMAX ((uint32_t)(DB_SR * 2))           /* kick: 2 s at most (it stops sooner, when it has faded) */
 #define KATK 66u                                /* 1.5 ms */
 
-static float sm, dsm, dlp, hp_a, k_da, k_dp, a_coef;
+static float sm, dsm, dlp, hp_a, k_dc_hp, k_dp2, k_dc, k_dd, k_off, k_hp, a_duck, a_coef;
 
 static uint32_t rnd_next(db_t *d)
 {
@@ -36,19 +36,25 @@ void db_init(db_t *d, uint32_t seed)
     d->first = 1; d->step = -1; d->step_now = -1;
     d->env = 1.0f; d->env_pk = 1.0f; d->vca = 1.0f;
     d->cut_s = 0.6f; d->gg = 0.0f; d->kk = 2.0f;
-    d->kt = 0xFFFFFFFFu; d->gain_s = 1.0f;
+    d->kt = 0xFFFFFFFFu; d->gain_s = 1.0f; d->gd = 1.0f;
     d->p.f[0] = 55.0f; d->p.f[1] = 82.0f; d->p.f[2] = 110.0f;
     for (k = 0; k < 3; k++) d->p.g[k] = 0.3f;
     d->p.g[3] = 0.5f; d->p.master = 0.7f; d->p.bpm = 128; d->p.dtime = 3; d->p.sweep_bars = 8;
     d->p.dec = 0.35f; d->p.cut = 0.6f; d->p.res = 0.3f; d->p.env_amt = 0.4f; d->p.kick_lvl = 0.8f; d->p.gain = 1.0f;
+    d->p.kick_f0 = 45.0f; d->p.kick_dec = 0.2f;
     for (k = 0; k < 16; k++) d->p.step_on[k] = 1;
     d->pb[0] = d->pb[1] = d->p;
     sm = -db_expm1f(-1.0f / (0.025f * SRF));
     dsm = -db_expm1f(-1.0f / (0.08f * SRF));
     dlp = -db_expm1f(-DB_2PI * 3500.0f / SRF);
     hp_a = db_expf(-DB_2PI * 25.0f / SRF);
-    k_da = db_expf(-1.0f / (0.2f * SRF));
-    k_dp = db_expf(-1.0f / (0.016f * SRF));
+    k_dc_hp = db_expf(-DB_2PI * 15.0f / SRF);  /* the kick's DC blocker (the drive's asymmetry) */
+    k_dp2 = db_expf(-1.0f / (0.0025f * SRF));   /* the punch's fast sweep: 2.5 ms */
+    k_dc = db_expf(-1.0f / (0.004f * SRF));     /* the click: 4 ms */
+    k_dd = db_expf(-1.0f / (0.12f * SRF));      /* the pump's release: 120 ms */
+    k_off = db_expf(-1.0f / (0.002f * SRF));    /* a retrigger's step, faded out in 2 ms */
+    k_hp = db_expf(-DB_2PI * 1200.0f / SRF);    /* the click's high-pass */
+    a_duck = -db_expm1f(-1.0f / (0.002f * SRF));
     a_coef = -db_expm1f(-1.0f / (0.0007f * SRF));
 }
 
@@ -87,7 +93,8 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
 {
     db_params_t *p = &d->p;
     uint32_t i, k, inc;
-    float d_coef;
+    float d_coef, k_da, k_pu, k_f0, k_drv, k_drvn, k_bias, k_bias0, k_dp;
+    uint32_t k_hold;
 
     /* the main loop's latest parameters, then its requests (dsp.js set(): reset before snap) */
     *p = d->pb[d->cur];
@@ -108,6 +115,22 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
 
     d_coef = db_expf(-1.0f / ((0.008f * db_exp2f(p->dec * 7.0f)) * SRF));
     inc = p->bpm < 20 ? 20u : p->bpm > 300 ? 300u : (uint32_t)p->bpm;   /* of DB_BEAT per frame */
+    {   /* the kick's, from its parameters */
+        float dec = p->kick_dec < 0.02f ? 0.02f : p->kick_dec, pu = p->kick_punch < 0.0f ? 0.0f : p->kick_punch > 1.0f ? 1.0f : p->kick_punch;
+        float f0 = p->kick_f0 < 20.0f ? 20.0f : p->kick_f0 > 200.0f ? 200.0f : p->kick_f0;
+        k_da = 1.0f + db_expm1f(-1.0f / (dec * SRF));
+        k_pu = pu;
+        k_f0 = f0;
+        k_hold = (uint32_t)(pu * 0.025f * SRF);           /* up to 25 ms at full level: more body */
+        k_drv = 1.0f + 2.5f * pu;
+        k_bias = 0.3f * pu;                               /* asymmetry: the 2nd harmonic, around 100 Hz */
+        k_bias0 = db_tanhf(k_drv * k_bias);
+        {   /* the larger of the two sides to 1: -1 goes further from the bias than +1 */
+            float pos = db_tanhf(k_drv * (1.0f + k_bias)) - k_bias0, neg = db_tanhf(k_drv * (1.0f - k_bias)) + k_bias0;
+            k_drvn = pu > 0.0f ? 1.0f / (pos > neg ? pos : neg) : 1.0f;
+        }
+        k_dp = db_expf(-1.0f / ((0.016f + 0.016f * pu) * SRF));   /* the sweep: 16 ms (the original), slower with PUNCH */
+    }
 
     for (i = 0; i < n; i++) {
         float ev_fr[6], cur, raw, hy, tot, x, cp = 0.0f, cc = 0.0f;
@@ -246,16 +269,49 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
             ol = x + d->dmix_s * rl;
             orr = x + d->dmix_s * rr;
 
-            /* kick */
-            if (d->kt < KLEN) {
-                float fq, kv;
-                if (d->kt == 0) { d->ka = 1.0f; d->kp = 1.0f; }
-                fq = 45.0f + 230.0f * d->kp;
+            /* the pump: the drone ducks under the kick (duck 0: untouched) */
+            if (p->duck > 0.0f || d->gd != 1.0f) {
+                d->kd *= k_dd;
+                d->gd += ((1.0f - p->duck * d->kd) - d->gd) * a_duck;
+                if (p->duck <= 0.0f && d->gd > 0.9999f) d->gd = 1.0f;
+                ol *= d->gd; orr *= d->gd;
+            }
+
+            /* kick: a sine swept down to f0 (the original: 45 + 230 Hz, 16 ms), and with PUNCH a faster second
+               sweep, a hold at full level, drive (odd harmonics, heard where 45 Hz is not) and a click of noise */
+            if (d->kt < KMAX && (d->kt < KATK || d->ka > 1e-4f)) {
+                float fq, s, kv;
+                if (d->kt == 0) {
+                    d->ka = 1.0f; d->kp = 1.0f; d->kp2 = 1.0f; d->kc = 1.0f; d->kd = 1.0f;
+                    if (k_pu > 0.0f) d->kph = 0;        /* every hit alike */
+                    d->koff += d->klast;                /* the last hit's value, faded out: no step */
+                }
+                fq = k_f0 + 5.1111f * k_f0 * d->kp + k_pu * 12.0f * k_f0 * d->kp2;
                 d->kph += (uint32_t)(fq * (4294967296.0f / SRF));
-                d->ka *= k_da; d->kp *= k_dp;
-                kv = db_sinf(DB_2PI * (float)(d->kph >> 8) * (1.0f / 16777216.0f)) * d->ka * (d->kt < KATK ? (float)d->kt / (float)KATK : 1.0f) * p->kick_lvl * 0.55f;
+                if (d->kt >= k_hold) d->ka *= k_da;
+                d->kp *= k_dp; d->kp2 *= k_dp2;
+                s = db_sinf(DB_2PI * (float)(d->kph >> 8) * (1.0f / 16777216.0f));
+                if (k_pu > 0.0f) s = (db_tanhf(k_drv * (s + k_bias)) - k_bias0) * k_drvn;
+                kv = s * d->ka * (d->kt < KATK ? (float)d->kt / (float)KATK : 1.0f);
+                if (k_pu > 0.0f && d->kc > 1e-3f) {     /* the click: high-passed noise, 4 ms */
+                    float nz = rnd01(d) - 0.5f;
+                    d->khy = k_hp * (d->khy + nz - d->khx);
+                    d->khx = nz;
+                    kv += d->khy * d->kc * k_pu * 1.8f;
+                    d->kc *= k_dc;
+                }
+                kv *= p->kick_lvl * 0.55f;
+                if (k_pu > 0.0f) {                      /* DC out (the asymmetry's) */
+                    float y = k_dc_hp * (d->kdcy + kv - d->kdcx);
+                    d->kdcx = kv; d->kdcy = y; kv = y;
+                }
+                d->klast = kv;
+                kv += d->koff;
+                d->koff *= k_off;
                 ol += kv; orr += kv;
                 d->kt++;
+            } else if (d->klast != 0.0f || d->koff != 0.0f) {
+                d->klast = 0.0f; d->koff = 0.0f;
             }
             ol = softclip(ol * d->m);
             orr = softclip(orr * d->m);

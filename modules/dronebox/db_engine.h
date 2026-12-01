@@ -31,6 +31,10 @@ typedef struct {
     int32_t dtime;              /* delay time in 16ths: 2, 3, 4, 6 */
     float fb, dmix;             /* feedback (already x 0.8), level */
     float kick_lvl;
+    float kick_f0;              /* Hz, the body's pitch at the end of the sweep (45: the original) */
+    float kick_dec;             /* s, the amplitude's decay (0.2: the original) */
+    float kick_punch;           /* 0..1: a faster second sweep, a hold, drive and a click (0: the original kick) */
+    float duck;                 /* 0..1: how much the kick pushes the drone down (sidechain "pump") */
     float gain;                 /* linear */
 } db_params_t;
 
@@ -60,7 +64,7 @@ typedef struct {
     int16_t buf_l[DB_DL], buf_r[DB_DL];
     /* kick */
     uint32_t kt, kph;
-    float ka, kp;
+    float ka, kp, kp2, kc, kd, gd, khx, khy, klast, koff, kdcx, kdcy;
     float gain_s;
     /* for the screen: time on each mux address, the step playing, a scope */
     volatile uint32_t hist[8];
