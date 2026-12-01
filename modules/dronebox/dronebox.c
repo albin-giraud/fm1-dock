@@ -12,7 +12,7 @@
  *   PRESETS                the presets
  *   PLAY                   start / stop        REC   the VCA sequence on / off     ARP   the kick 4/4
  *   OCT- / OCT+            the steps one to the left / right
- *   SEL                    everything at random (pots and D0..D7)       SAVE  keep it all (it comes back at start)
+ *   SCL                    everything at random (pots and D0..D7)       SAVE  keep it all (it comes back at start)
  */
 #include "hb_module.h"
 #include "db_engine.h"
@@ -428,7 +428,7 @@ static void ui(uint32_t ev, int32_t arg)
         case HB_BTN_ARP: S.kick_on = !S.kick_on; say("KICK 4/4", S.kick_on ? "ON" : "OFF"); break;
         case HB_BTN_OCT_DOWN: rot16(-1); break;
         case HB_BTN_OCT_UP: rot16(1); break;
-        case HB_BTN_SEL: {
+        case HB_BTN_SEL: {                      /* the panel says SCL */
             uint32_t k;
             for (k = 0; k < 3; k++) S.pot[k] = (float)(H->rand() & 0xFFFFu) * (1.0f / 65535.0f);
             S.bits = (uint8_t)H->rand();
