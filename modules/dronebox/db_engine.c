@@ -8,6 +8,9 @@
 #define KMAX ((uint32_t)(DB_SR * 2))           /* kick: 2 s at most (it stops sooner, when it has faded) */
 #define KATK 66u                                /* 1.5 ms */
 
+const uint8_t DB_DIV_P[DB_NDIV] = {1, 1, 2, 4, 1, 4, 3, 2, 3, 4, 6, 8, 12, 16};
+const uint8_t DB_DIV_Q[DB_NDIV] = {4, 2, 3, 5, 1, 3, 2, 1, 1, 1, 1, 1, 1, 1};
+
 static float sm, dsm, dlp, hp_a, k_dc_hp, k_dp2, k_dc, k_dd, k_off, k_hp, a_duck, a_coef;
 
 static uint32_t rnd_next(db_t *d)
@@ -37,6 +40,10 @@ void db_init(db_t *d, uint32_t seed)
     d->env = 1.0f; d->env_pk = 1.0f; d->vca = 1.0f;
     d->cut_s = 0.6f; d->gg = 0.0f; d->kk = 2.0f;
     d->kt = 0xFFFFFFFFu; d->gain_s = 1.0f; d->gd = 1.0f;
+    d->cx = 0.5123f;                            /* (ALEA draws its first target at its first step: the drift keeps its numbers) */
+    d->pan_l = d->pan_r = 1.0f; d->dts_mul = 1.0f;
+    for (k = 0; k < 3; k++) d->fmul[k] = 1.0f;
+    d->p.lfo_hz[0] = d->p.lfo_hz[1] = 1.0f; d->p.alea_hz = 1.0f; d->p.chaos_r = 3.7f; d->p.tide_bars = 32;
     d->p.f[0] = 55.0f; d->p.f[1] = 82.0f; d->p.f[2] = 110.0f;
     for (k = 0; k < 3; k++) d->p.g[k] = 0.3f;
     d->p.g[3] = 0.5f; d->p.master = 0.7f; d->p.bpm = 128; d->p.dtime = 3; d->p.sweep_bars = 8;
@@ -67,10 +74,16 @@ void db_set(db_t *d, const db_params_t *p)
 void db_reset(db_t *d) { d->req_reset++; }
 void db_snap(db_t *d) { d->req_snap++; }
 
+static float g3(const db_t *d)                  /* the mux's level, with its modulation */
+{
+    float g = d->g[3] + d->g3add;
+    return g < 0.0f ? 0.0f : g > 1.5f ? 1.5f : g;
+}
+
 static float level(const db_t *d, const uint8_t *s)
 {
     uint32_t idx = (uint32_t)s[0] | (uint32_t)s[1] << 1 | (uint32_t)s[2] << 2;
-    return d->g[0] * s[0] + d->g[1] * s[1] + d->g[2] * s[2] + d->g[3] * d->p.bits[idx];
+    return d->g[0] * s[0] + d->g[1] * s[1] + d->g[2] * s[2] + g3(d) * d->bits_e[idx];
 }
 
 static float softclip(float x)
@@ -87,6 +100,116 @@ static int16_t q16(float x)
     if (x > 32767.0f) x = 32767.0f;
     if (x < -32767.0f) x = -32767.0f;
     return (int16_t)x;
+}
+
+static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+float db_lfo_shape(float ph, float sh, float held)      /* 0 sine .. 0.25 triangle .. 0.5 saw .. 0.75 square .. 1 S&H */
+{
+    float pos = clampf(sh, 0.0f, 1.0f) * 4.0f, fr, a, b;
+    int32_t seg = (int32_t)pos;
+    float w[5];
+    if (seg > 3) seg = 3;
+    fr = pos - (float)seg;
+    w[0] = db_sinf(DB_2PI * ph);
+    w[1] = ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph;
+    w[2] = 2.0f * ph - 1.0f;
+    w[3] = ph < 0.5f ? 1.0f : -1.0f;
+    w[4] = held;
+    a = w[seg]; b = w[seg + 1];
+    return a + (b - a) * fr;
+}
+
+#define MOD_EVERY 32u                           /* the matrix runs every 32 frames: 1.4 kHz */
+
+/* the sources, the matrix, and what the destinations make of the parameters (every MOD_EVERY frames) */
+static void modulate(db_t *d, const db_params_t *p, float bff)
+{
+    const float dt = (float)MOD_EVERY / SRF;
+    float tgt[DB_NDST], v;
+    uint32_t k, sl, any = 0;
+
+    /* LFO 1, 2: free, or locked to the beat (their rate's modulation then doubles or halves them) */
+    for (k = 0; k < 2; k++) {
+        float ph0 = d->lph[k], ph;
+        if (p->lfo_beats[k] > 0.0f) {
+            float mul = db_exp2f(db_floorf(d->dm[DB_D_LRATE1 + k] * 2.0f + 0.5f));
+            float cyc = ((float)(d->bi % 768u) + bff) * mul / p->lfo_beats[k];
+            ph = cyc - db_floorf(cyc);
+        } else {
+            float hz = clampf(p->lfo_hz[k] * db_exp2f(d->dm[DB_D_LRATE1 + k] * 3.0f), 0.005f, 40.0f);
+            ph = ph0 + hz * dt;
+            ph -= db_floorf(ph);
+        }
+        if (ph < ph0) d->lsh[k] = rnd01(d) * 2.0f - 1.0f;    /* a new cycle: a new held value */
+        d->lph[k] = ph;
+        d->src[DB_S_LFO1 + k] = db_lfo_shape(ph, p->lfo_shape[k], d->lsh[k]);
+    }
+    /* ALEA: a random walk, glided from one target to the next */
+    d->aph += p->alea_hz * dt;
+    if (d->aph >= 1.0f) { d->aph -= db_floorf(d->aph); d->aa = d->ab; d->ab = rnd01(d) * 2.0f - 1.0f; }
+    d->src[DB_S_ALEA] = d->aa + (d->ab - d->aa) * (0.5f - 0.5f * db_cosf(DB_PI * d->aph));
+    /* CHAOS: x = r x (1 - x), once a 16th */
+    if (d->stepped) {
+        d->stepped = 0;
+        d->cx = clampf(p->chaos_r, 3.0f, 4.0f) * d->cx * (1.0f - d->cx);
+        if (d->cx < 1e-4f || d->cx > 0.9999f) d->cx = 0.5123f;     /* off the attractor: start again */
+    }
+    d->src[DB_S_CHAOS] = d->cx * 2.0f - 1.0f;
+    /* MUX: the 74HC151's address, as it is now */
+    d->src[DB_S_MUX] = (float)((uint32_t)d->s[0] | (uint32_t)d->s[1] << 1 | (uint32_t)d->s[2] << 2) * (2.0f / 7.0f) - 1.0f;
+    d->src[DB_S_SEQ] = d->env;
+    d->src[DB_S_KICK] = d->kt < KMAX && d->ka > 1e-4f ? d->ka : 0.0f;
+    {   /* MAREE: a sine over many bars */
+        uint32_t per = 4u * (uint32_t)(p->tide_bars < 1 ? 1 : p->tide_bars);
+        d->src[DB_S_MAREE] = db_sinf(DB_2PI * ((float)(d->bi % per) + bff) / (float)per);
+    }
+    d->src[DB_S_OFF] = 0.0f;
+
+    for (k = 0; k < DB_NDST; k++) tgt[k] = 0.0f;
+    for (sl = 0; sl < DB_SLOTS; sl++) {
+        uint32_t s = p->m_src[sl], ds = p->m_dst[sl], via = p->m_via[sl];
+        if (!s || s >= DB_NSRC || ds >= DB_NDST || p->m_amt[sl] == 0.0f) continue;
+        v = d->src[s] * p->m_amt[sl];
+        if (via && via < DB_NSRC) {
+            float w = d->src[via];
+            if (via != DB_S_SEQ && via != DB_S_KICK) w = (w + 1.0f) * 0.5f;    /* bipolar to 0..1 */
+            v *= w;
+        }
+        tgt[ds] += v;
+        any = 1;
+    }
+    for (k = 0; k < DB_NDST; k++) {             /* ~2 ms glide: no zipper, steps stay steps */
+        d->dm[k] += (tgt[k] - d->dm[k]) * 0.3f;
+        if (!any && d->dm[k] > -1e-6f && d->dm[k] < 1e-6f) d->dm[k] = 0.0f;
+    }
+
+    /* what they make of the parameters (no modulation: exactly the parameters) */
+    for (k = 0; k < 3; k++) {
+        float m = d->dm[DB_D_OSC1 + k];
+        d->fmul[k] = m != 0.0f ? db_exp2f(m * 2.0f) : 1.0f;         /* free: +-2 octaves */
+        if (p->mult_q[k] && m != 0.0f) {                           /* synced: +-6 divisions */
+            int32_t i = (int32_t)p->div_idx[k] + (int32_t)db_floorf(m * 6.0f + 0.5f);
+            i = i < 0 ? 0 : i > DB_NDIV - 1 ? DB_NDIV - 1 : i;
+            d->mp_e[k] = DB_DIV_P[i]; d->mq_e[k] = DB_DIV_Q[i];
+        } else { d->mp_e[k] = p->mult_p[k]; d->mq_e[k] = p->mult_q[k]; }
+    }
+    v = d->dm[DB_D_WIDTH];
+    d->fall_free = v != 0.0f ? (uint32_t)(clampf(0.48f + 0.45f * v, 0.03f, 0.97f) * 4294967040.0f) : 2061584302u;
+    d->duty_sync = v != 0.0f ? clampf(0.5f + 0.45f * v, 0.03f, 0.97f) : 0.5f;
+    {   /* BITS: D0..D7 turned round */
+        int32_t rot = (int32_t)db_floorf(d->dm[DB_D_BITS] * 8.0f + 0.5f) & 7;
+        for (k = 0; k < 8; k++) d->bits_e[k] = p->bits[(k + (uint32_t)rot) & 7u];
+    }
+    d->g3add = d->dm[DB_D_MUX];
+    d->cut_add = d->dm[DB_D_CUT] * 4.0f;                           /* +-4 octaves */
+    d->res_e = clampf(p->res + d->dm[DB_D_RES] * 0.6f, 0.0f, 1.0f);
+    d->dts_mul = d->dm[DB_D_DTIME] != 0.0f ? db_exp2f(d->dm[DB_D_DTIME] * 0.5f) : 1.0f;   /* +-half an octave */
+    d->fb_add = d->dm[DB_D_FB] * 0.5f;
+    v = clampf(d->dm[DB_D_PAN], -1.0f, 1.0f);
+    d->pan_l = v > 0.0f ? 1.0f - v : 1.0f;
+    d->pan_r = v < 0.0f ? 1.0f + v : 1.0f;
+    d->k_f0m = d->dm[DB_D_KTONE] != 0.0f ? db_exp2f(d->dm[DB_D_KTONE]) : 1.0f;    /* +-1 octave */
 }
 
 void db_process(db_t *d, float *outl, float *outr, uint32_t n)
@@ -154,20 +277,22 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
         if (carry || d->bf / (DB_BEAT / 4u) != bf0 / (DB_BEAT / 4u) || d->step < 0) {
             int32_t si = (int32_t)(((d->bi & 3u) << 2) | (d->bf / (DB_BEAT / 4u)));
             d->step = si;
+            d->stepped = 1;
             if (p->step_on[si]) { d->env_pk = p->step_acc[si] ? 1.0f : 0.62f; d->atk = 1; }
         }
         if ((carry || d->first) && p->kick_on) d->kt = 0;
         d->first = 0;
         bff = (float)d->bf * (1.0f / (float)DB_BEAT);
+        if ((i & (MOD_EVERY - 1u)) == 0u) modulate(d, p, bff);
 
         /* oscillateurs (audio libre ou calés sur le tempo), in integer phase: no drift from float sums */
         for (k = 0; k < 3; k++) {
-            uint32_t q = p->mult_q[k], ph0 = d->ph[k], ph1, dph, cyc, fall;
+            uint32_t q = d->mq_e[k], ph0 = d->ph[k], ph1, dph, cyc, fall;
             if (q) {                            /* p/q cycles a beat: of q x DB_BEAT, from the clock itself */
                 cyc = q * DB_BEAT;
-                ph1 = ((d->bi60 * DB_BEAT + d->bf) * p->mult_p[k]) % cyc;
+                ph1 = ((d->bi60 * DB_BEAT + d->bf) * d->mp_e[k]) % cyc;
                 dph = ph1 >= ph0 ? ph1 - ph0 : ph1 + cyc - ph0;
-                fall = cyc / 2u;
+                fall = d->duty_sync == 0.5f ? cyc / 2u : (uint32_t)((float)cyc * d->duty_sync);
                 if (ph0 >= cyc || dph == 0u || dph > cyc / 20u * 9u) {     /* du <= 0 or > 0.45: resync */
                     d->ph[k] = ph1; d->s[k] = ph1 < fall ? 1 : 0;
                     continue;
@@ -176,16 +301,16 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
                 if (ph0 < fall && (ph1 >= fall || ph1 < ph0)) { ev_fr[nev] = (float)(fall - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 0; }
                 if (ph1 < ph0) { ev_fr[nev] = (float)(cyc - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 1; }
             } else {                            /* free: of 2^32 */
-                float fi = d->f[k] * (4294967296.0f / SRF);
+                float fi = d->f[k] * d->fmul[k] * (4294967296.0f / SRF);
                 if (fi <= 0.0f || fi > 1932735283.0f) {   /* du <= 0 or > 0.45 */
                     d->ph[k] = ph0 + (fi > 0.0f ? (uint32_t)fi : 0u);
-                    d->s[k] = d->ph[k] < 2061584302u ? 1 : 0;
+                    d->s[k] = d->ph[k] < d->fall_free ? 1 : 0;
                     continue;
                 }
                 dph = (uint32_t)fi;
                 ph1 = ph0 + dph;
                 d->ph[k] = ph1;
-                fall = 2061584302u;             /* duty 0.48 */
+                fall = d->fall_free;            /* duty 0.48, or its modulation */
                 if (ph0 < fall && (ph1 >= fall || ph1 < ph0)) { ev_fr[nev] = (float)(fall - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 0; }
                 if (ph1 < ph0) { ev_fr[nev] = (float)(0u - ph0) / (float)dph; ev_k[nev] = (uint8_t)k; ev_v[nev++] = 1; }
             }
@@ -213,7 +338,7 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
         d->hist[(uint32_t)d->s[0] | (uint32_t)d->s[1] << 1 | (uint32_t)d->s[2] << 2]++;
         hy = hp_a * (d->hy + raw - d->hx);
         d->hx = raw; d->hy = hy;
-        tot = d->g[0] + d->g[1] + d->g[2] + d->g[3];
+        tot = d->g[0] + d->g[1] + d->g[2] + g3(d);
         x = hy * 0.6f / (tot > 0.25f ? tot : 0.25f);    /* niveau compensé selon les sources ouvertes */
 
         /* enveloppe de la séquence */
@@ -231,29 +356,31 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
                     uint32_t per = 4u * (uint32_t)p->sweep_bars;
                     lfo = db_sinf(DB_2PI * ((float)(d->bi % per) + bff) / (float)per) * p->sweep * 2.0f;
                 }
-                fc = 40.0f * db_exp2f(d->cut_s * 9.0f + p->env_amt * (p->vca_on ? d->env : 0.0f) * 4.0f + lfo);
+                fc = 40.0f * db_exp2f(d->cut_s * 9.0f + p->env_amt * (p->vca_on ? d->env : 0.0f) * 4.0f + lfo + d->cut_add);
                 if (fc > SRF * 0.45f) fc = SRF * 0.45f;
                 d->gg = db_tanf(DB_PI * fc / SRF);
-                d->kk = 2.0f - 1.9f * p->res;
+                d->kk = 2.0f - 1.9f * d->res_e;
             }
             v1 = (d->ic1 + d->gg * (x - d->ic2)) / (1.0f + d->gg * (d->gg + d->kk));
             v2 = d->ic2 + d->gg * v1;
             d->ic1 = 2.0f * v1 - d->ic1;
             d->ic2 = 2.0f * v2 - d->ic2;
-            x = p->fmode == DB_F_BP ? v1 * d->kk * 1.6f : v2 * (1.0f - p->res * 0.45f);
+            x = p->fmode == DB_F_BP ? v1 * d->kk * 1.6f : v2 * (1.0f - d->res_e * 0.45f);
         }
         d->gain_s += (p->gain - d->gain_s) * sm;
         x *= d->vca * d->gain_s;
 
         /* delay ping-pong calé sur le tempo */
         {
-            float rp, fr, rl, rr, ol, orr;
+            float rp, fr, rl, rr, ol, orr, dts, fb;
             uint32_t i0, i1;
             d->fb_s += (p->fb - d->fb_s) * sm;
             d->dmix_s += (p->dmix - d->dmix_s) * sm;
             d->dts += ((float)p->dtime * 60.0f / (float)p->bpm / 4.0f * SRF - d->dts) * dsm;
             if (d->dts > (float)(DB_DL - 2)) d->dts = (float)(DB_DL - 2);
-            rp = (float)d->w - d->dts;
+            dts = clampf(d->dts * d->dts_mul, 1.0f, (float)(DB_DL - 2));
+            fb = clampf(d->fb_s + d->fb_add, 0.0f, 0.95f);
+            rp = (float)d->w - dts;
             if (rp < 0.0f) rp += (float)DB_DL;
             i0 = (uint32_t)rp;
             fr = rp - (float)i0;
@@ -263,11 +390,11 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
             rr = ((float)d->buf_r[i0] + ((float)d->buf_r[i1] - (float)d->buf_r[i0]) * fr) * (1.0f / DQ);
             d->lp_l += (rl - d->lp_l) * dlp;
             d->lp_r += (rr - d->lp_r) * dlp;
-            d->buf_l[d->w] = q16(x + d->fb_s * d->lp_r);
-            d->buf_r[d->w] = q16(d->fb_s * d->lp_l);
+            d->buf_l[d->w] = q16(x + fb * d->lp_r);
+            d->buf_r[d->w] = q16(fb * d->lp_l);
             if (++d->w == DB_DL) d->w = 0;
-            ol = x + d->dmix_s * rl;
-            orr = x + d->dmix_s * rr;
+            ol = x * d->pan_l + d->dmix_s * rl;
+            orr = x * d->pan_r + d->dmix_s * rr;
 
             /* the pump: the drone ducks under the kick (duck 0: untouched) */
             if (p->duck > 0.0f || d->gd != 1.0f) {
@@ -286,7 +413,7 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
                     if (k_pu > 0.0f) d->kph = 0;        /* every hit alike */
                     d->koff += d->klast;                /* the last hit's value, faded out: no step */
                 }
-                fq = k_f0 + 5.1111f * k_f0 * d->kp + k_pu * 12.0f * k_f0 * d->kp2;
+                fq = (k_f0 + 5.1111f * k_f0 * d->kp + k_pu * 12.0f * k_f0 * d->kp2) * d->k_f0m;
                 d->kph += (uint32_t)(fq * (4294967296.0f / SRF));
                 if (d->kt >= k_hold) d->ka *= k_da;
                 d->kp *= k_dp; d->kp2 *= k_dp2;
@@ -325,4 +452,6 @@ void db_process(db_t *d, float *outl, float *outr, uint32_t n)
         }
     }
     d->step_now = d->step;
+    for (k = 0; k < DB_NSRC; k++) d->src_now[k] = d->src[k];
+    for (k = 0; k < DB_NDST; k++) d->dst_now[k] = d->dm[k];
 }

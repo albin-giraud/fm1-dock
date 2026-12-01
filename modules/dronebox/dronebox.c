@@ -14,6 +14,8 @@
  *   ARP                    the KICK page; on it, the kick 4/4 on / off
  *   OCT- / OCT+            the steps one to the left / right
  *   SCL                    everything at random (pots and D0..D7)       SAVE  keep it all (it comes back at start)
+ *   LFO                    the modulation pages in turn: MATRICE, LFO 1/2, ALEA/CHAOS/MAREE, MOD
+ *   OCT- / OCT+ (MATRICE)  the slot, 1..8
  */
 #include "hb_module.h"
 #include "db_engine.h"
@@ -24,13 +26,18 @@ static db_t E;
 
 /* ---- the state (what SAVE keeps, as the artifact's S) ---- */
 enum { M_AUDIO = 0, M_SYNC = 1, M_SLOW = 2 };
-#define ST_MAGIC 0x44425832u                    /* "DBX2": with the kick's own page */
+#define ST_MAGIC 0x44425833u                    /* "DBX3": with the modulation matrix */
 typedef struct {
     uint32_t magic;
     float pot[3], vol[4], master, dec, cut, res, env_amt, sweep, fb, dmix, kick_lvl, gain;
     float kick_tone, kick_dec, kick_punch, duck;         /* 0..1 each, as the knobs */
     uint16_t step_on, step_acc;
     uint8_t mode[3], bits, cap_i, drift, bpm, vca_on, fmode, sweep_bars, dtime, kick_on, page, preset, motif;
+    /* the matrix and its sources */
+    uint8_t m_src[DB_SLOTS], m_dst[DB_SLOTS], m_via[DB_SLOTS];
+    int8_t m_amt[DB_SLOTS];                    /* -100..100 */
+    float lfo_rate[2], lfo_shape[2], alea, chaos;   /* 0..1 each, as the knobs */
+    uint8_t lfo_sync, tide_i, slot;            /* lfo_sync: bit 0 LFO 1, bit 1 LFO 2 */
 } st_t;
 static st_t S;
 
@@ -56,6 +63,18 @@ static uint8_t bits8(const uint8_t *b)
     return m;
 }
 
+static void mtx_clear(void)                     /* no modulation, the sources at rest */
+{
+    uint32_t i;
+    for (i = 0; i < DB_SLOTS; i++) { S.m_src[i] = 0; S.m_dst[i] = 0; S.m_via[i] = 0; S.m_amt[i] = 0; }
+    S.lfo_rate[0] = 0.5f; S.lfo_rate[1] = 0.6f; S.lfo_shape[0] = 0.0f; S.lfo_shape[1] = 0.25f;
+    S.alea = 0.4f; S.chaos = 0.5f; S.lfo_sync = 0; S.tide_i = 2; S.slot = 0;
+}
+static void mtx(uint32_t i, uint8_t src, uint8_t dst, int8_t amt, uint8_t via)
+{
+    S.m_src[i] = src; S.m_dst[i] = dst; S.m_amt[i] = amt; S.m_via[i] = via;
+}
+
 static void defaults(void)
 {
     static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
@@ -70,13 +89,14 @@ static void defaults(void)
     S.dtime = 3; S.fb = 0.0f; S.dmix = 0.0f; S.kick_on = 0; S.kick_lvl = 1.3f; S.gain = 0.25f;
     S.kick_tone = 0.378f; S.kick_dec = 0.513f; S.kick_punch = 0.55f; S.duck = 0.35f;   /* 50 Hz, 0.32 s */
     S.page = 0; S.preset = 5; S.motif = 0;
+    mtx_clear();
 }
 
 /* ---- the presets (the artifact's PRESETS: each sets only what it names) ---- */
-#define NPRE 6
+#define NPRE 9
 static const char *const PRE_NAME[NPRE] = {"HYPNOSE", "POLYRYTHMIE 3:4", "METALLIQUE", "PULSATION SOURDE",
-                                          "MORSE ATONAL", "DRONE D'ORIGINE"};
-static const char *const PRE_SHORT[NPRE] = {"HYPNOSE", "POLYRYTHMIE", "METALLIQUE", "PULSATION", "MORSE", "ORIGINE"};
+                                          "MORSE ATONAL", "DRONE D'ORIGINE", "AUTOMATE", "MAREE NOIRE", "MECANIQUE"};
+static const char *const PRE_SHORT[NPRE] = {"HYPNOSE", "POLYRYTHMIE", "METALLIQUE", "PULSATION", "MORSE", "ORIGINE", "AUTOMATE", "MAREE NOIRE", "MECANIQUE"};
 static void set_osc(float p0, float p1, float p2, uint8_t m0, uint8_t m1, uint8_t m2)
 {
     S.pot[0] = p0; S.pot[1] = p1; S.pot[2] = p2;
@@ -92,7 +112,56 @@ static uint8_t cap_index(uint32_t nf) { uint8_t i; for (i = 0; i < 4; i++) if (C
 
 static void apply_preset(uint32_t i)
 {
+    mtx_clear();                                /* the artifact's six: no modulation, as they were */
     switch (i) {
+    case 6: {                                   /* AUTOMATE: the circuit modulates itself (the mux's address -> the oscillators) */
+        static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
+        S.bpm = 118; set_osc(0.35f, 0.55f, 0.70f, M_AUDIO, M_AUDIO, M_AUDIO); S.bits = bits8(B);
+        set_vol(0.5f, 0.3f, 0.3f, 0.9f); S.vca_on = 0; S.kick_on = 0; S.cap_i = cap_index(100);
+        set_flt(DB_F_LP, 0.55f, 0.55f, 0.0f, 0.0f, 8); S.dtime = 3; S.fb = 0.45f; S.dmix = 0.3f; S.gain = 0.4f;
+        mtx(0, DB_S_MUX, DB_D_OSC1, 18, 0);
+        mtx(1, DB_S_MUX, DB_D_OSC3, -25, 0);
+        mtx(2, DB_S_CHAOS, DB_D_BITS, 50, 0);
+        mtx(3, DB_S_LFO1, DB_D_WIDTH, 60, 0);
+        mtx(4, DB_S_ALEA, DB_D_PAN, 70, 0);
+        mtx(5, DB_S_MUX, DB_D_CUT, 20, 0);
+        mtx(6, DB_S_LFO2, DB_D_DTIME, 15, DB_S_MAREE);
+        S.lfo_rate[0] = 0.24f; S.lfo_rate[1] = 0.79f; S.lfo_shape[1] = 0.25f;   /* 0.11 Hz sine, 4 Hz triangle */
+        S.alea = 0.47f; S.chaos = 0.77f; S.tide_i = 1;                          /* 0.6 Hz, r 3.86, 16 bars */
+        return;
+    }
+    case 7: {                                   /* MAREE NOIRE: a dark drone that turns over 32 bars */
+        static const uint8_t B[8] = {0, 0, 0, 1, 0, 1, 1, 1};
+        S.bpm = 100; set_osc(0.20f, 0.38f, 0.52f, M_AUDIO, M_AUDIO, M_AUDIO); S.bits = bits8(B);
+        set_vol(0.6f, 0.5f, 0.4f, 0.6f); S.vca_on = 0; S.kick_on = 0; S.cap_i = cap_index(100); S.drift = 1;
+        set_flt(DB_F_LP, 0.35f, 0.65f, 0.0f, 0.0f, 8); S.dtime = 6; S.fb = 0.6f; S.dmix = 0.4f; S.gain = 0.45f;
+        mtx(0, DB_S_MAREE, DB_D_CUT, 55, 0);
+        mtx(1, DB_S_LFO1, DB_D_OSC2, 4, 0);
+        mtx(2, DB_S_LFO2, DB_D_BITS, 40, DB_S_MAREE);
+        mtx(3, DB_S_ALEA, DB_D_RES, 35, 0);
+        mtx(4, DB_S_MAREE, DB_D_WIDTH, -40, 0);
+        mtx(5, DB_S_ALEA, DB_D_PAN, 50, 0);
+        S.lfo_rate[0] = 0.13f; S.lfo_rate[1] = 0.36f; S.lfo_shape[1] = 1.0f;    /* 0.05 Hz sine, 0.25 Hz S&H */
+        S.alea = 0.16f; S.tide_i = 2;                                           /* 0.15 Hz, 32 bars */
+        return;
+    }
+    case 8: {                                   /* MECANIQUE: the matrix on the beat */
+        static const uint8_t B[8] = {0, 1, 1, 0, 1, 0, 0, 1};
+        S.bpm = 132; set_osc(0.50f, 9.0f / 13.0f, 4.0f / 13.0f, M_AUDIO, M_SYNC, M_SYNC); S.bits = bits8(B);
+        set_vol(0.25f, 0.0f, 0.0f, 0.95f); S.vca_on = 1; set_steps("X.xXX.xXX.xXX.xX"); S.dec = 0.3f;
+        set_flt(DB_F_BP, 0.5f, 0.6f, 0.4f, 0.0f, 8); S.dtime = 3; S.fb = 0.4f; S.dmix = 0.25f; S.kick_on = 1; S.duck = 0.4f;
+        S.cap_i = cap_index(100); S.gain = 0.55f;
+        mtx(0, DB_S_LFO1, DB_D_CUT, 45, 0);
+        mtx(1, DB_S_CHAOS, DB_D_OSC1, 20, 0);
+        mtx(2, DB_S_KICK, DB_D_RES, -50, 0);
+        mtx(3, DB_S_SEQ, DB_D_MUX, 40, 0);
+        mtx(4, DB_S_LFO2, DB_D_DTIME, 6, 0);
+        mtx(5, DB_S_CHAOS, DB_D_BITS, 60, 0);
+        S.lfo_sync = 3; S.lfo_rate[0] = 2.0f / 12.0f; S.lfo_rate[1] = 11.0f / 12.0f;   /* 4 bars, 1/8 */
+        S.lfo_shape[0] = 0.5f; S.lfo_shape[1] = 1.0f;                           /* saw, S&H */
+        S.chaos = 0.92f;                                                        /* r 3.95 */
+        return;
+    }
     case 0: {
         static const uint8_t B[8] = {0, 1, 0, 0, 0, 1, 1, 0};
         S.bpm = 128; set_osc(0.30f, 7.0f / 13.0f, 2.0f / 13.0f, M_AUDIO, M_SYNC, M_SYNC); S.bits = bits8(B);
@@ -180,6 +249,16 @@ static float log_pot(float p) { return p <= 0.0f ? 0.0f : (db_exp2f(2.0f * p * 3
 static float kick_f0(void) { return 35.0f * db_exp2f(S.kick_tone * 1.3625f); }       /* 35..90 Hz */
 static float kick_decay(void) { return 0.08f * db_exp2f(S.kick_dec * 3.907f); }  /* 0.08..1.2 s */
 
+/* the matrix's sources, from their knobs */
+static const float LFO_BEATS[13] = {64.0f, 32.0f, 16.0f, 8.0f, 6.0f, 4.0f, 3.0f, 2.0f, 1.5f, 1.0f, 0.75f, 0.5f, 0.25f};
+static const char *const LFO_BEATS_NAME[13] = {"16 MES", "8 MES", "4 MES", "2 MES", "3/2 MES", "1 MES", "3/4 MES", "1/2",
+                                               "3/8", "1/4", "3/16", "1/8", "1/16"};
+static const uint16_t TIDES[6] = {8, 16, 32, 64, 128, 256};
+static uint32_t lfo_div(uint32_t k) { float x = S.lfo_rate[k] * 12.0f + 0.5f; return (uint32_t)x > 12u ? 12u : (uint32_t)x; }
+static float lfo_hz(uint32_t k) { return 0.02f * db_exp2f(S.lfo_rate[k] * 10.0f); }        /* 0.02..20 Hz */
+static float alea_hz(void) { return 0.05f * db_exp2f(S.alea * 7.64f); }                    /* 0.05..10 Hz */
+static float chaos_r(void) { return 3.4f + 0.6f * S.chaos; }                                /* 3.4..4.0 */
+
 static void push(void)
 {
     db_params_t p;
@@ -196,6 +275,17 @@ static void push(void)
     p.dec = S.dec; p.cut = S.cut; p.res = S.res; p.env_amt = S.env_amt; p.sweep = S.sweep; p.sweep_bars = S.sweep_bars;
     p.dtime = S.dtime; p.fb = S.fb * 0.8f; p.dmix = S.dmix; p.kick_lvl = S.kick_lvl;
     p.kick_f0 = kick_f0(); p.kick_dec = kick_decay(); p.kick_punch = S.kick_punch; p.duck = S.duck;
+    for (k = 0; k < 3; k++) p.div_idx[k] = (uint8_t)div_of(k);
+    for (k = 0; k < DB_SLOTS; k++) {
+        p.m_src[k] = S.m_src[k]; p.m_dst[k] = S.m_dst[k]; p.m_via[k] = S.m_via[k];
+        p.m_amt[k] = (float)S.m_amt[k] * 0.01f;
+    }
+    for (k = 0; k < 2; k++) {
+        p.lfo_hz[k] = lfo_hz(k);
+        p.lfo_beats[k] = S.lfo_sync >> k & 1u ? LFO_BEATS[lfo_div(k)] : 0.0f;
+        p.lfo_shape[k] = S.lfo_shape[k];
+    }
+    p.alea_hz = alea_hz(); p.chaos_r = chaos_r(); p.tide_bars = TIDES[S.tide_i % 6u];
     p.gain = 0.5f * db_exp2f(4.0f * S.gain);
     db_set(&E, &p);
 }
@@ -266,8 +356,8 @@ static char *put_note(char *o, float f)
 }
 
 /* ---- the pages ---- */
-enum { P_OSC, P_MIX, P_SEQ, P_FLT, P_MOD, P_DLY, P_KCK, NPAGE };
-static const char *const PAGE_NAME[NPAGE] = {"OSCILLATEURS", "MIXAGE", "SEQUENCE", "FILTRE", "MODULATION", "DELAY", "KICK"};
+enum { P_OSC, P_MIX, P_SEQ, P_FLT, P_MOD, P_DLY, P_KCK, P_MTX, P_LFO, P_SRC, NPAGE };
+static const char *const PAGE_NAME[NPAGE] = {"OSCILLATEURS", "MIXAGE", "SEQUENCE", "FILTRE", "BALAYAGE / MOTIF", "DELAY", "KICK", "MATRICE", "LFO 1 / LFO 2", "ALEA / CHAOS / MAREE"};
 static const char *const LABEL[NPAGE][4] = {
     {"OSC 1", "OSC 2", "OSC 3", "CONDO"},
     {"OSC 1", "OSC 2", "OSC 3", "MUX"},
@@ -275,10 +365,19 @@ static const char *const LABEL[NPAGE][4] = {
     {"COUPURE", "RESO", "ENV", "TYPE"},
     {"BALAYAGE", "DUREE", "DERIVE", "MOTIF"},
     {"NIVEAU", "RETOUR", "TEMPS", "TEMPO"},
-    {"NIVEAU", "TON", "DECLIN", "PUNCH"}};
+    {"NIVEAU", "TON", "DECLIN", "PUNCH"},
+    {"SOURCE", "DEST", "QTE", "VIA"},
+    {"TAUX 1", "FORME 1", "TAUX 2", "FORME 2"},
+    {"ALEA", "CHAOS", "MAREE", "SYNC"}};
 static const uint8_t DTIMES[4] = {2, 3, 4, 6};
 static const char *const DT_NAME[4] = {"1/8", "3/16", "1/4", "3/8"};
 static const char *const FM_NAME[3] = {"OFF", "PASSE-BAS", "PASSE-BANDE"};
+
+static const char *const SRC_NAME[DB_NSRC] = {"--", "LFO 1", "LFO 2", "ALEA", "CHAOS", "MUX", "SEQ", "KICK", "MAREE"};
+static const char *const DST_NAME[DB_NDST] = {"OSC 1", "OSC 2", "OSC 3", "LARGEUR", "BITS", "MUX", "COUPURE", "RESO", "DELAI",
+                                              "RETOUR", "PAN", "K.TON", "TAUX L1", "TAUX L2"};
+static const char *const SHAPE_NAME[5] = {"SINUS", "TRI", "SCIE", "CARRE", "S&H"};
+static const char *const SYNC_NAME[4] = {"LIBRES", "L1 SYNC", "L2 SYNC", "SYNC"};
 
 static float clamp01(float x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
 static int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -316,6 +415,21 @@ static void turn(uint32_t page, uint32_t knob, int32_t c)
     case P_KCK * 4 + 1: S.kick_tone = clamp01(S.kick_tone + d); break;
     case P_KCK * 4 + 2: S.kick_dec = clamp01(S.kick_dec + d); break;
     case P_KCK * 4 + 3: S.kick_punch = clamp01(S.kick_punch + d); break;
+    case P_MTX * 4 + 0: S.m_src[S.slot] = (uint8_t)clampi((int32_t)S.m_src[S.slot] + (c > 0 ? 1 : -1), 0, DB_NSRC - 1); break;
+    case P_MTX * 4 + 1: S.m_dst[S.slot] = (uint8_t)clampi((int32_t)S.m_dst[S.slot] + (c > 0 ? 1 : -1), 0, DB_NDST - 1); break;
+    case P_MTX * 4 + 2: S.m_amt[S.slot] = (int8_t)clampi((int32_t)S.m_amt[S.slot] + c, -100, 100); break;
+    case P_MTX * 4 + 3: S.m_via[S.slot] = (uint8_t)clampi((int32_t)S.m_via[S.slot] + (c > 0 ? 1 : -1), 0, DB_NSRC - 1); break;
+    case P_LFO * 4 + 0: case P_LFO * 4 + 2: {
+        uint32_t l = knob / 2u;
+        if (S.lfo_sync >> l & 1u) S.lfo_rate[l] = (float)clampi((int32_t)lfo_div(l) + c, 0, 12) / 12.0f;   /* a division a click */
+        else S.lfo_rate[l] = clamp01(S.lfo_rate[l] + (float)c * 0.005f);
+        break;
+    }
+    case P_LFO * 4 + 1: case P_LFO * 4 + 3: S.lfo_shape[knob / 2u] = clamp01(S.lfo_shape[knob / 2u] + (float)c * 0.0125f); break;
+    case P_SRC * 4 + 0: S.alea = clamp01(S.alea + (float)c * 0.005f); break;
+    case P_SRC * 4 + 1: S.chaos = clamp01(S.chaos + (float)c * 0.005f); break;
+    case P_SRC * 4 + 2: S.tide_i = (uint8_t)clampi((int32_t)S.tide_i + (c > 0 ? 1 : -1), 0, 5); break;
+    case P_SRC * 4 + 3: S.lfo_sync = (uint8_t)clampi((int32_t)S.lfo_sync + (c > 0 ? 1 : -1), 0, 3); break;
     }
 }
 
@@ -372,6 +486,32 @@ static void fmt(uint32_t page, uint32_t knob, char *val, char *sub)
         break;
     }
     case P_KCK * 4 + 3: put_u(val, (uint32_t)(S.kick_punch * 100.0f + 0.5f)); put_s(sub, S.kick_punch > 0.0f ? "" : "D'ORIGINE"); break;
+    /* the matrix: its sub row is the live bars (draw_mtx_bars) */
+    case P_MTX * 4 + 0: put_s(val, SRC_NAME[S.m_src[S.slot] % DB_NSRC]); break;
+    case P_MTX * 4 + 1: put_s(val, S.m_src[S.slot] ? DST_NAME[S.m_dst[S.slot] % DB_NDST] : "--"); break;
+    case P_MTX * 4 + 2: {
+        int32_t a = S.m_amt[S.slot];
+        char *o = val;
+        if (a > 0) *o++ = '+'; else if (a < 0) *o++ = '-';
+        put_u(o, (uint32_t)(a < 0 ? -a : a));
+        break;
+    }
+    case P_MTX * 4 + 3: put_s(val, SRC_NAME[S.m_via[S.slot] % DB_NSRC]); break;
+    case P_LFO * 4 + 0: case P_LFO * 4 + 2: {
+        uint32_t l = knob / 2u;
+        if (S.lfo_sync >> l & 1u) { put_s(val, LFO_BEATS_NAME[lfo_div(l)]); put_s(sub, "SYNC"); }
+        else { put_hz(val, lfo_hz(l)); put_s(sub, "LIBRE"); }
+        break;
+    }
+    case P_LFO * 4 + 1: case P_LFO * 4 + 3: {
+        float pos = S.lfo_shape[knob / 2u] * 4.0f;
+        put_s(val, SHAPE_NAME[(uint32_t)(pos + 0.5f) > 4u ? 4u : (uint32_t)(pos + 0.5f)]);   /* (its sub row: the shape, drawn) */
+        break;
+    }
+    case P_SRC * 4 + 0: put_hz(val, alea_hz()); put_s(sub, "MARCHE"); break;
+    case P_SRC * 4 + 1: { char *o = put_s(val, "R "); put_f(o, chaos_r(), 2); put_s(sub, chaos_r() < 3.57f ? "CYCLES" : "CHAOS"); break; }
+    case P_SRC * 4 + 2: put_s(put_u(val, TIDES[S.tide_i % 6u]), " MES"); put_s(sub, "MAREE"); break;
+    case P_SRC * 4 + 3: put_s(val, SYNC_NAME[S.lfo_sync & 3u]); put_s(sub, "LFO"); break;
     }
 }
 
@@ -449,8 +589,8 @@ static void ui(uint32_t ev, int32_t arg)
             if (S.page != P_KCK) S.page = P_KCK;
             else { S.kick_on = !S.kick_on; say("KICK 4/4", S.kick_on ? "ON" : "OFF"); }
             break;
-        case HB_BTN_OCT_DOWN: rot16(-1); break;
-        case HB_BTN_OCT_UP: rot16(1); break;
+        case HB_BTN_OCT_DOWN: if (S.page == P_MTX) S.slot = (uint8_t)((S.slot + DB_SLOTS - 1u) % DB_SLOTS); else rot16(-1); break;
+        case HB_BTN_OCT_UP: if (S.page == P_MTX) S.slot = (uint8_t)((S.slot + 1u) % DB_SLOTS); else rot16(1); break;
         case HB_BTN_SEL: {                      /* the panel says SCL */
             uint32_t k;
             for (k = 0; k < 3; k++) S.pot[k] = (float)(H->rand() & 0xFFFFu) * (1.0f / 65535.0f);
@@ -463,7 +603,9 @@ static void ui(uint32_t ev, int32_t arg)
         case HB_BTN_GLO: S.page = P_MIX; break;
         case HB_BTN_SEQ: S.page = P_SEQ; break;
         case HB_BTN_ENV: S.page = P_FLT; break;
-        case HB_BTN_LFO: S.page = P_MOD; break;
+        case HB_BTN_LFO:                        /* the modulation pages in turn */
+            S.page = S.page == P_MTX ? P_LFO : S.page == P_LFO ? P_SRC : S.page == P_SRC ? P_MOD : P_MTX;
+            break;
         case HB_BTN_FX: S.page = P_DLY; break;
         default: return;
         }
@@ -573,6 +715,7 @@ static void draw_page_title(void)
     put_s(s, PAGE_NAME[S.page]);
     if (S.page == P_FLT) { char *o = put_s(s, "FILTRE "); put_s(o, FM_NAME[S.fmode]); }
     if (S.page == P_KCK) { char *o = put_s(s, "KICK 4/4 "); put_s(o, S.kick_on ? "ON" : "OFF  (ARP: ON)"); }
+    if (S.page == P_MTX) { char *o = put_s(s, "MATRICE "); o = put_u(o, S.slot + 1u); put_s(o, "/8  OCT-/+"); }
     H->fill(0, Y_PAGE, 240, 16, C_BG);
     H->text(0, Y_PAGE, 240, 0, s, C_CU, 1);
 }
@@ -612,6 +755,51 @@ static void draw_scope(void)
     H->cv_blit(0, Y_SCOPE);
 }
 
+/* the live part of the modulation pages, in the sub row: the matrix's bars, the LFOs' shapes */
+static void bar(int32_t x0, int32_t w, float v, int bip, uint16_t c)
+{
+    int32_t mid = bip ? x0 + w / 2 : x0, len;
+    float a = v < 0.0f ? -v : v;
+    if (a > 1.0f) a = 1.0f;
+    len = (int32_t)(a * (float)(bip ? w / 2 : w));
+    H->cv_rect(x0, 6, w, 3, C_PCB);
+    if (v >= 0.0f) H->cv_rect(mid, 3, len, 9, c); else H->cv_rect(mid - len, 3, len, 9, c);
+    if (bip) H->cv_line(mid, 1, mid, 13, C_LINE);
+}
+
+static void draw_live(void)
+{
+    uint32_t sl = S.slot, s = S.m_src[sl] % DB_NSRC, via = S.m_via[sl] % DB_NSRC;
+    if (S.page == P_MTX) {
+        float vw = via ? E.src_now[via] : 1.0f;
+        if (via && via != DB_S_SEQ && via != DB_S_KICK) vw = (vw + 1.0f) * 0.5f;
+        H->cv_begin(240, 15, C_BG);
+        if (s) {
+            bar(4, 52, E.src_now[s], s != DB_S_SEQ && s != DB_S_KICK, C_ACC);
+            bar(64, 52, E.dst_now[S.m_dst[sl] % DB_NDST], 1, C_HOT);
+        }
+        bar(124, 52, (float)S.m_amt[sl] * 0.01f, 1, C_CU);
+        if (via) bar(184, 52, vw, 0, C_SCOPE);
+        H->cv_blit(0, Y_SUB);
+    } else if (S.page == P_LFO) {
+        uint32_t l;
+        for (l = 0; l < 2; l++) {               /* the shape over one cycle, and where it is now */
+            int32_t i, prev = 0, x0 = 60 + 120 * (int32_t)l;
+            float ph = E.lph[l];
+            H->cv_begin(56, 15, C_BG);
+            for (i = 0; i < 56; i++) {
+                float v = db_lfo_shape((float)i / 56.0f, S.lfo_shape[l], 0.6f - 1.2f * (float)((i * 7) % 5) / 4.0f);
+                int32_t y = 7 - (int32_t)(v * 6.0f);
+                if (i) H->cv_line(i - 1, prev, i, y, C_CU);
+                prev = y;
+            }
+            i = (int32_t)(ph * 56.0f);
+            H->cv_rect(i - 1, 0, 3, 15, C_HOT);
+            H->cv_blit(x0 + 2, Y_SUB);
+        }
+    }
+}
+
 static void draw(uint32_t full)
 {
     uint32_t i, act = 0, best = 0, modes, msg_on;
@@ -633,14 +821,14 @@ static void draw(uint32_t full)
         draw_osc(); drawn.modes = modes; drawn.vca = S.vca_on; drawn.kick = S.kick_on;
     }
     msg_on = msg_until && (int32_t)(H->ms() - msg_until) < 0;
-    if (full || drawn.page != S.page || drawn.msg_seq != msg_seq || drawn.msg_on != msg_on || (dirty && (S.page == P_FLT || S.page == P_KCK))) {
+    if (full || drawn.page != S.page || drawn.msg_seq != msg_seq || drawn.msg_on != msg_on || (dirty && (S.page == P_FLT || S.page == P_KCK || S.page == P_MTX))) {
         uint32_t pfull = full || drawn.page != S.page;
         draw_page_title();
         draw_values(pfull);
         drawn.page = S.page; drawn.msg_seq = msg_seq; drawn.msg_on = msg_on;
     } else if (dirty) draw_values(0);
     dirty = 0;
-    if (full || (int32_t)(H->ms() - drawn.scope_ms) >= 40) { draw_scope(); drawn.scope_ms = H->ms(); }
+    if (full || (int32_t)(H->ms() - drawn.scope_ms) >= 40) { draw_scope(); draw_live(); drawn.scope_ms = H->ms(); }
 
     /* LEDs: steps (glow on, lit accent, the playhead off), D0..D7, the modes, the buttons */
     for (i = 0; i < 16; i++) {
@@ -657,7 +845,7 @@ static void draw(uint32_t full)
     led(HB_BTN_GLO, S.page == P_MIX);
     led(HB_BTN_SEQ, S.page == P_SEQ);
     led(HB_BTN_ENV, S.page == P_FLT);
-    led(HB_BTN_LFO, S.page == P_MOD);
+    led(HB_BTN_LFO, S.page == P_MOD || S.page == P_MTX || S.page == P_LFO || S.page == P_SRC);
     led(HB_BTN_FX, S.page == P_DLY);
 }
 
