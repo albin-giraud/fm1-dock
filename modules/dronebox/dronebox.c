@@ -289,7 +289,7 @@ static void turn(uint32_t page, uint32_t knob, int32_t c)
     case P_OSC * 4 + 3: S.cap_i = (uint8_t)clampi((int32_t)S.cap_i + (c > 0 ? 1 : -1), 0, 3); break;
     case P_MIX * 4 + 0: case P_MIX * 4 + 1: case P_MIX * 4 + 2: case P_MIX * 4 + 3: S.vol[knob] = clamp01(S.vol[knob] + d); break;
     case P_SEQ * 4 + 0: S.dec = clamp01(S.dec + d); break;
-    case P_SEQ * 4 + 1: S.kick_lvl = clamp01(S.kick_lvl + d); break;
+    case P_SEQ * 4 + 1: S.kick_lvl = clamp01((S.kick_lvl + d) * 0.5f) * 2.0f; break;   /* 0..200 %: past 100 it drives the output's soft clip */
     case P_SEQ * 4 + 2: S.gain = clamp01(S.gain + d); break;
     case P_SEQ * 4 + 3: S.master = clamp01(S.master + d); break;
     case P_FLT * 4 + 0: S.cut = clamp01(S.cut + d * 0.5f); break;
