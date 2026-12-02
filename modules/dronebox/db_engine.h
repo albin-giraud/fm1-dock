@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* DRONEBOX engine: three CD40106 square oscillators into a 74HC151 (after René Schmitz's "Dronebox"),
- * a 16-step VCA sequence, a state-variable filter, a tempo-synced ping-pong delay and a kick.
+ * a 16-step VCA sequence, a state-variable filter and a tempo-synced ping-pong delay.
  * A port of the Dronebox artifact's dsp.js, sample for sample, in single-precision float.
  *
  * Threads: db_set(), db_reset() and db_snap() are called from the main loop, db_process() from the
@@ -19,9 +19,9 @@ enum { DB_F_OFF = 0, DB_F_LP = 1, DB_F_BP = 2 };
 /* the modulation matrix: 8 slots, each a source, a destination, an amount (-1..1) and a VIA (a second source that
    scales the amount: 0..1, bipolar sources taken as (v + 1) / 2) */
 #define DB_SLOTS 8
-enum { DB_S_OFF, DB_S_LFO1, DB_S_LFO2, DB_S_ALEA, DB_S_CHAOS, DB_S_MUX, DB_S_SEQ, DB_S_KICK, DB_S_MAREE, DB_NSRC };
+enum { DB_S_OFF, DB_S_LFO1, DB_S_LFO2, DB_S_ALEA, DB_S_CHAOS, DB_S_MUX, DB_S_SEQ, DB_S_MAREE, DB_NSRC };
 enum { DB_D_OSC1, DB_D_OSC2, DB_D_OSC3, DB_D_WIDTH, DB_D_BITS, DB_D_MUX, DB_D_CUT, DB_D_RES, DB_D_DTIME, DB_D_FB,
-       DB_D_PAN, DB_D_KTONE, DB_D_LRATE1, DB_D_LRATE2, DB_NDST };
+       DB_D_PAN, DB_D_LRATE1, DB_D_LRATE2, DB_NDST };
 #define DB_NDIV 14              /* the synced oscillators' divisions (DB_DIV_P / DB_DIV_Q) */
 extern const uint8_t DB_DIV_P[DB_NDIV], DB_DIV_Q[DB_NDIV];
 
@@ -32,18 +32,13 @@ typedef struct {
     float g[4];                 /* levels: osc 1..3, mux */
     float master;
     int32_t bpm;                /* whole BPM, 80..170: the clock counts exactly in 1/(60 x 44100) beats */
-    uint8_t vca_on, fmode, kick_on, drift;
+    uint8_t vca_on, fmode, drift;
     uint8_t step_on[16], step_acc[16];
     float dec;                  /* 0..1 */
     float cut, res, env_amt, sweep;     /* 0..1 */
     int32_t sweep_bars;         /* 1..32 */
     int32_t dtime;              /* delay time in 16ths: 2, 3, 4, 6 */
     float fb, dmix;             /* feedback (already x 0.8), level */
-    float kick_lvl;
-    float kick_f0;              /* Hz, the body's pitch at the end of the sweep (45: the original) */
-    float kick_dec;             /* s, the amplitude's decay (0.2: the original) */
-    float kick_punch;           /* 0..1: a faster second sweep, a hold, drive and a click (0: the original kick) */
-    float duck;                 /* 0..1: how much the kick pushes the drone down (sidechain "pump") */
     /* modulation */
     uint8_t div_idx[3];         /* a synced oscillator's division, for its pitch modulation (in steps of the table) */
     uint8_t m_src[DB_SLOTS], m_dst[DB_SLOTS], m_via[DB_SLOTS];
@@ -68,7 +63,7 @@ typedef struct {
     float f[3], dr[3];
     float g[4], m;
     float prev, hx, hy;
-    uint32_t cnt, rnd;
+    uint32_t cnt, rnd, rnd_mod;    /* rnd: the drift's (as dsp.js draws them); rnd_mod: the matrix's own */
     /* clock: whole beats (and modulo 60, where every p/q comes round) and the fraction, of DB_BEAT */
     uint32_t bi, bi60, bf, first;
     int32_t step;
@@ -81,15 +76,12 @@ typedef struct {
     float fb_s, dmix_s, dts, lp_l, lp_r;
     uint32_t w;
     int16_t buf_l[DB_DL], buf_r[DB_DL];
-    /* kick */
-    uint32_t kt, kph;
-    float ka, kp, kp2, kc, kd, gd, khx, khy, klast, koff, kdcx, kdcy;
     /* modulation: the sources' state, the destinations' (smoothed), what they make of the parameters */
     float lph[2], lsh[2], aph, aa, ab, cx;
     uint32_t stepped;
     float src[DB_NSRC], dm[DB_NDST];
     uint8_t bits_e[8], mp_e[3], mq_e[3];
-    float g3add, pan_l, pan_r, fmul[3], duty_sync, k_f0m, res_e, cut_add, dts_mul, fb_add;
+    float g3add, pan_l, pan_r, fmul[3], duty_sync, res_e, cut_add, dts_mul, fb_add;
     uint32_t fall_free;
     volatile float src_now[DB_NSRC], dst_now[DB_NDST];
     float gain_s;
