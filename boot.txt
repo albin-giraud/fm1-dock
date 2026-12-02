@@ -1,0 +1,16 @@
+/home/runner/work/fm1-dock/fm1-dock/emu-boot: 2.32 s of audio; peak per 0.25 s: 0 0 0 0 0 0 0 0 0 0
+207 fm1-dock c93cca1 boot, reset 00000000
+207 supplies VDC14 SYSVDD: found, now 0000070f
+207 cpu1: started
+208 room: the image ends at 00022000
+216 slot ok 00010100
+216 DRONEBOX
+277 BLE: not in this build
+283 dronebox: ready
+283 started 00000001
+283 DRONEBOX
+940 cpu1: 2 cores, screened in us 0000a319
+---
+active module 1; render: last 3 ticks (0.0 %), worst 3 (0.0 %), 0 overruns, 395 blocks
+strikes: none
+second core: 2 cores; a job: last 0 ticks (0.0 %), worst 0 (0.0 %)

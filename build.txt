@@ -1,0 +1,1 @@
+c93cca1c303d22fae0d522e66230bd4a45d0bedc pkg/out/dronebox.fwsc

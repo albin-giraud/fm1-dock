@@ -1,0 +1,15 @@
+489 fm1-dock c93cca1 boot, reset 00000000
+489 supplies VDC14 SYSVDD: found, now 0000070f
+489 cpu1: started
+491 room: the image ends at 00022000
+504 slot ok 00010100
+504 DRONEBOX
+565 BLE: not in this build
+664 dronebox: ready
+664 started 00000001
+664 DRONEBOX
+1221 cpu1: 2 cores, screened in us 0000b157
+---
+active module 1; render: last 22031 ticks (15.8 %), worst 23144 (16.6 %), 0 overruns, 1812 blocks
+strikes: none
+second core: 2 cores; a job: last 0 ticks (0.0 %), worst 0 (0.0 %)
