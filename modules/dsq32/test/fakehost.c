@@ -259,6 +259,21 @@ int main(void)
                moved, other ? "NO" : "yes", back ? "yes" : "NO");
         if (!moved || other || !back) return 1;
     }
+    {   /* EDIT page, PRESETS: the row's sounds (snare: 3 turns -> the fourth, TECHNO Tight; back one -> Disco Snap) */
+        ev(HB_EV_KEY_DOWN | 3, 100); ev(HB_EV_KEY_UP | 3, 0);          /* black key 2: the snare row */
+        ev(HB_EV_BTN_DOWN | HB_BTN_EDIT, 0);
+        for (int i = 0; i < 4; i++) ev(HB_EV_ENC | HB_ENC_PRESETS, 1);
+        ev(HB_EV_ENC | HB_ENC_PRESETS, -1);
+        uint32_t ok = 1, k = preset_i;
+        for (uint32_t i = 0; i < GRP_N[V_SD]; i++) if (dsq_cur.p[GRP[V_SD][i]] != SND_SD[2].p[i]) ok = 0;
+        shot("shot6c_sound.ppm");
+        ev(HB_EV_KEY_DOWN | 20, 100); ev(HB_EV_BTN_DOWN | HB_BTN_ENV, 0); ev(HB_EV_KEY_UP | 20, 0);   /* undo */
+        uint32_t und = 1;
+        for (uint32_t i = 0; i < GRP_N[V_SD]; i++) if (dsq_cur.p[GRP[V_SD][i]] != SND_SD[3].p[i]) und = 0;
+        printf("track sounds: snare set to %s %s %s, pattern kept %s, undo back to the previous sound %s\n",
+               SND_GENRE[SND_SD[2].genre], SND_SD[2].name, ok ? "yes" : "NO", k == preset_i ? "yes" : "NO", und ? "yes" : "NO");
+        if (!ok || !und || k != preset_i) return 1;
+    }
     /* a MIDI clock at 100 BPM (24 a beat: 1102.5 frames apart), sent before each block as the host does */
     ev(HB_EV_BTN_DOWN | HB_BTN_PLAY, 0);        /* stop the internal clock */
     fh_midi(0xFA, 0, 0);

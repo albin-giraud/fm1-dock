@@ -55,12 +55,22 @@ times, dB, tanh, pan).
 | PLAY, REC | Play / stop; manual morph (Mrph instead of the steps' values) |
 | SCL, LFO | Mute the row; copy its steps 1-16 to 17-32 |
 | SAVE | Keep the pattern in the preset's user slot (the module's bank; the sound stalls ~100 ms) |
-| SELECT, PRESETS | Tempo 40-250 BPM; the pattern |
+| SELECT, PRESETS | Tempo 40-250 BPM; the pattern. On the EDIT page, PRESETS steps through the row's track sounds instead (below) |
 | MIDI | General MIDI drum notes (36 BD, 38 SD, 42 CH, 46 OH, 48 T1, 45 T2, 49 CR); the clock (F8, FA, FB, FC; `HB_F_MIDI_RT`) drives the sequencer, 6 clocks a step, and the top line shows EXT |
 
 The screen shows the 8 x 32 grid (playhead, the St-End loop, muted rows), the morph lane, then the page and
 its four settings. The record (`load` / `save`) keeps the preset, tempo, page, row, Out and Random; the bank keeps the
 edited patterns (30 slots, 6.4 KB).
+
+## Track sounds
+
+Each track has 12 sounds of its own, three for each of house, techno, ambient and industrial (`tools/sounds_def.py`,
+written for this port in the settings' own units; `tools/sounds.py` turns them into `dsq_sounds.h`). On the EDIT
+page, PRESETS sets the selected row's voice to the next or previous one and sounds it; only that voice's EDIT
+settings change (not its level, pan or send, nor the pattern). The bottom line names the sound, with a `*` once
+edited; black key 9 held + ENV goes back to what was there before; SAVE keeps it with the pattern. Their peaks sit
+within about -7..+1.5 dB of each other at the same level (`test/voicelab.c` measures pitch, decay, brightness and
+peak of each; `test/kits.c` renders every genre's kits on this port's patterns).
 
 ## The output stage
 
@@ -74,6 +84,8 @@ pumps.
 
 ```sh
 sh modules/dsq32/test/run_tests.sh     # float-free build, every preset rendered, the fake host, rv32 check
+python3 modules/dsq32/tools/sounds.py lab SD | sed 's/#.*//' | ./voicelab   # measure the snare's sounds (build
+                                       # test/voicelab.c like run_tests.sh builds render.c)
 sh modules/dsq32/web/build.sh          # web/dsq32.wasm for web/index.html (add -DDSQ_NO_FACTORY to share it)
 ```
 
