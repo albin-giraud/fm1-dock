@@ -33,6 +33,9 @@ void dsq_render(int32_t *out, uint32_t n);   /* audio interrupt: adds n stereo f
 void dsq_play(int on);                       /* from the start step */
 int dsq_playing(void);
 void dsq_tempo(uint32_t bpm);                /* 40..250 */
+#define DSQ_OUT_DEF 12u
+void dsq_out_gain(uint32_t db);              /* the output gain before the limiter, 0..24 dB */
+extern uint32_t dsq_lim_q8;                  /* the limiter's reduction in the last block, dB x 8 */
 void dsq_hit(uint32_t v, uint32_t vel);      /* sound voice v now (a key, MIDI), vel 1..127 */
 void dsq_preset(const dsq_preset_t *p);      /* copy a pattern into dsq_cur */
 

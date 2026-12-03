@@ -45,11 +45,12 @@ times, dB, tanh, pan).
 |---|---|
 | White keys | The 16 steps of the page shown. A tap turns the selected row's step on or off; held, KNOB 1 sets its morph |
 | Black keys 1-8, ALGORITHM | Select the row: BD SD CH OH T1 T2 CR ACC (accent) |
-| Black key 9, ENV | Sound the row's voice |
+| Black key 9 | Sound the row's voice |
+| ENV | Random sound for the row's voice: each of its EDIT settings moves up to Random % of its range (100 %: anywhere; on/off settings flip with a chance of Random / 2), then the voice sounds. Black key 9 held + ENV: undo the last one. SAVE keeps it |
 | Black keys 10-11, OCT- / OCT+, ARP | Steps 1-16 / 17-32 |
 | SEQ | St, End, Shfl, Mrph; press again: Lo, Hi (levels without / with accent), man, the row's On |
 | EDIT | The voice's settings, four a page (each press: the next page) |
-| GLO | The voice's level, pan and send, and Mstr; press again: Tune |
+| GLO | The voice's level, pan and send, and Mstr; press again: Tune, Out (output gain 0..+24 dB, default +12), Random (10..100 %) |
 | FX | Delay In, FB, Steps, Eff; press again: Pan, Out, 4/3, on |
 | PLAY, REC | Play / stop; manual morph (Mrph instead of the steps' values) |
 | SCL, LFO | Mute the row; copy its steps 1-16 to 17-32 |
@@ -58,8 +59,16 @@ times, dB, tanh, pan).
 | MIDI | General MIDI drum notes (36 BD, 38 SD, 42 CH, 46 OH, 48 T1, 45 T2, 49 CR); the clock (F8, FA, FB, FC; `HB_F_MIDI_RT`) drives the sequencer, 6 clocks a step, and the top line shows EXT |
 
 The screen shows the 8 x 32 grid (playhead, the St-End loop, muted rows), the morph lane, then the page and
-its four settings. The record (`load` / `save`) keeps the preset, tempo, page and row; the bank keeps the
+its four settings. The record (`load` / `save`) keeps the preset, tempo, page, row, Out and Random; the bank keeps the
 edited patterns (30 slots, 6.4 KB).
+
+## The output stage
+
+Reaktor's patterns peak around -6 to -15 dBFS with a drum machine's crest factor, which sounds weak next to the
+other modules. After the mix and the delay, the output goes through a gain (Out, 0..+24 dB, a setting rather than
+part of the pattern) and a stereo-linked peak limiter holding it under 31000 (about -0.5 dBFS; instant attack,
+~90 ms release). At +12 dB the rendered presets come out 5 to 12 dB louder (RMS); lower Out if a busy pattern
+pumps.
 
 ## Tests on a computer
 

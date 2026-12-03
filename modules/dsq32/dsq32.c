@@ -8,7 +8,8 @@
  *   black key 9      sounds the selected row's voice; black keys 10, 11: step page 1-16 / 17-32
  *   SEQ  EDIT  GLO  FX   the pages (press again for the next page); KNOB 1-4 edit what they show
  *   PLAY play / stop   REC manual morph   SCL mute the row   LFO copy steps 1-16 to 17-32
- *   ENV  sound the row   SAVE keep the pattern in the preset's user slot
+ *   ENV  random sound for the row's voice (GLO page 2, KNOB 3: how far); black key 9 held + ENV: undo
+ *   SAVE keep the pattern in the preset's user slot
  *   SELECT tempo       PRESETS the pattern
  * MIDI: General MIDI drum notes sound the voices; the clock (F8, start, stop) drives the sequencer. */
 #include "hb_module.h"
@@ -93,8 +94,8 @@ static void fmt_val(char *b, uint32_t id)
 typedef struct { uint32_t magic, used; dsq_preset_t slot[USER_SLOTS]; } user_bank_t;
 static user_bank_t ub;
 
-typedef struct { uint32_t magic; uint8_t preset, bpm, page, row; } settings_t;
-#define SET_MAGIC 0x44535131u
+typedef struct { uint32_t magic; uint8_t preset, bpm, page, row, out_db, rnd_pct, pad[2]; } settings_t;
+#define SET_MAGIC 0x44535132u
 
 static void preset_factory(uint32_t k, dsq_preset_t *o)
 {
@@ -118,9 +119,13 @@ static int bank_ok(void) { return H->size >= __builtin_offsetof(hb_host_t, bank_
 enum { PG_SEQ, PG_SEQ2, PG_EDIT, PG_MIX, PG_MIX2, PG_FX, PG_FX2 };
 enum { D_TOP = 1, D_GRID = 2, D_KNOBS = 4, D_MSG = 8, D_ALL = 15 };
 #define MORPH_HELD (-2)
+#define K_OUT (-3)                     /* the output gain (a setting, not in the pattern) */
+#define K_RND (-4)                     /* how far ENV's random goes, 10..100 % */
 
 static uint32_t page, edit_sub, row, voice, spage, preset_i, bpm = 128;
 static uint32_t held, pending, dirty, last_ticks, save_at, msg_until, last_top;
+static uint32_t out_db = DSQ_OUT_DEF, rnd_pct = 50, aud_held, rnd_seed = 0x2545F491u;
+static uint8_t undo_p[24], undo_n, undo_v = 0xFF;
 static char msg[40];
 static uint8_t led_st[41];
 
@@ -194,7 +199,7 @@ static int32_t knob_param(uint32_t k)
         if (k == 1) return (int32_t)(P_PAN_BD + voice);
         if (k == 2) return (int32_t)(P_FX_BD + voice);
         return P_MSTR;
-    case PG_MIX2: return k == 0 ? P_TUNE : -1;
+    case PG_MIX2: return k == 0 ? P_TUNE : (k == 1 ? K_OUT : (k == 2 ? K_RND : -1));
     case PG_FX: { static const uint8_t F[4] = {P_D_IN, P_D_FB, P_D_STEPS, P_D_EFF}; return F[k]; }
     default: { static const uint8_t F[4] = {P_D_PAN, P_D_OUT, P_D_43, P_D_ON}; return F[k]; }
     }
@@ -229,6 +234,56 @@ static void audition(uint32_t vel)
     else dsq_hit(voice, 127);
 }
 
+/* ---------------------------------------------------------------- random sounds */
+
+static uint32_t rnd_next(void)
+{
+    uint32_t x = rnd_seed;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return rnd_seed = x;
+}
+
+/* a value in 0..n: each parameter of the voice moves at most rnd_pct % of its range from where it is (100 %: anywhere);
+ * an on/off one flips with a chance of rnd_pct / 2 % */
+static void randomize(uint32_t v)
+{
+    const uint8_t *g = GRP[v];
+    undo_n = GRP_N[v];
+    undo_v = (uint8_t)v;
+    for (uint32_t i = 0; i < undo_n; i++) {
+        uint32_t id = g[i], n = PDESC[id].n, r = rnd_next() >> 8;            /* r: 24 bits */
+        int32_t x = dsq_cur.p[id];
+        undo_p[i] = (uint8_t)x;
+        if (n == 1) { if ((r % 200u) < rnd_pct) x ^= 1; }
+        else if (rnd_pct >= 100u) x = (int32_t)(r % (n + 1u));
+        else {
+            int32_t span = (int32_t)((n * rnd_pct + 50u) / 100u);
+            x += (int32_t)(r % (uint32_t)(2 * span + 1)) - span;
+            x = x < 0 ? 0 : (x > (int32_t)n ? (int32_t)n : x);
+        }
+        dsq_cur.p[id] = (uint8_t)x;
+    }
+    char b[40], *p = put_s(b, "RANDOM ");
+    p = put_s(p, ROW_L[v]);
+    p = put_s(p, " ");
+    p = put_u(p, rnd_pct);
+    put_s(p, "%");
+    set_msg(b, 1500);
+    dirty |= D_KNOBS;
+}
+
+static void undo_random(void)
+{
+    if (undo_v >= NVOICE) { set_msg("NOTHING TO UNDO", 1000); return; }
+    for (uint32_t i = 0; i < undo_n; i++) dsq_cur.p[GRP[undo_v][i]] = undo_p[i];
+    char b[40];
+    put_s(put_s(b, "UNDO "), ROW_L[undo_v]);
+    set_msg(b, 1200);
+    voice = undo_v;
+    undo_v = 0xFF;
+    dirty |= D_KNOBS;
+}
+
 /* ---------------------------------------------------------------- module entry points */
 
 static int init(const hb_host_t *h)
@@ -245,7 +300,11 @@ static int init(const hb_host_t *h)
         if (st.bpm >= 40) bpm = st.bpm;
         page = st.page <= PG_FX2 ? st.page : PG_SEQ;
         row = st.row & 7u;
+        if (st.out_db <= 24) out_db = st.out_db;
+        if (st.rnd_pct >= 10 && st.rnd_pct <= 100) rnd_pct = st.rnd_pct;
     }
+    dsq_out_gain(out_db);
+    rnd_seed ^= H->ms() * 0x9E3779B9u;
     dsq_tempo(bpm);
     load_preset(k);
     select_row(row);
@@ -300,6 +359,19 @@ static void knob(uint32_t k, int32_t clicks)
         dirty |= D_GRID;
         return;
     }
+    if (id == K_OUT) {
+        int32_t v = (int32_t)out_db + clicks;
+        out_db = (uint32_t)(v < 0 ? 0 : (v > 24 ? 24 : v));
+        dsq_out_gain(out_db);
+        dirty |= D_KNOBS; later_save();
+        return;
+    }
+    if (id == K_RND) {
+        int32_t v = (int32_t)rnd_pct + 10 * (clicks > 0 ? 1 : -1);
+        rnd_pct = (uint32_t)(v < 10 ? 10 : (v > 100 ? 100 : v));
+        dirty |= D_KNOBS; later_save();
+        return;
+    }
     if (id < 0) return;
     int32_t n = PDESC[id].n;
     if (n > 60 && (clicks > 1 || clicks < -1)) clicks *= 3;   /* faster on long ranges */
@@ -340,7 +412,11 @@ static void button(uint32_t b)
         dirty |= D_GRID;
         break;
     }
-    case HB_BTN_ENV: audition(0); break;
+    case HB_BTN_ENV:
+        if (aud_held) undo_random();
+        else randomize(row < NVOICE ? row : voice);
+        audition(0);
+        break;
     case HB_BTN_SAVE: save_user(); break;
     case HB_BTN_OCT_DOWN: spage = 0; dirty |= D_GRID; break;
     case HB_BTN_OCT_UP: spage = 1; dirty |= D_GRID; break;
@@ -374,13 +450,14 @@ static void ui(uint32_t ev, int32_t arg)
         int w = white_of(id), b = black_of(id);
         if (w >= 0) { held |= 1u << w; pending |= 1u << w; step_info(); }
         else if (b >= 0 && b < 8) select_row((uint32_t)b);
-        else if (b == 8) audition((uint32_t)arg);
+        else if (b == 8) { aud_held = 1; audition((uint32_t)arg); }
         else if (b == 9 || b == 10) { spage = (uint32_t)(b - 9); dirty |= D_GRID; }
         if (held) dirty |= D_KNOBS;
         break;
     }
     case HB_EV_KEY_UP: {
         int w = white_of(id);
+        if (black_of(id) == 8) aud_held = 0;
         if (w >= 0) {
             uint32_t bit = 1u << w;
             if (pending & bit) dsq_cur.grid[row] ^= 1u << (spage * 16u + (uint32_t)w);
@@ -459,6 +536,14 @@ static void draw_knobs(void)
     for (uint32_t k = 0; k < 4; k++) {
         int32_t id = knob_param(k), x = (int32_t)k * 60;
         if (id == MORPH_HELD) { text(x, 158, 60, 0, "Morph", C_SUB, 1); text(x, 178, 60, 0, "step", C_TXT, 1); continue; }
+        if (id == K_OUT || id == K_RND) {
+            p = id == K_OUT ? put_s(b, "+") : b;
+            p = put_u(p, id == K_OUT ? out_db : rnd_pct);
+            put_s(p, id == K_OUT ? " dB" : " %");
+            text(x, 158, 60, 0, id == K_OUT ? "Out" : "Random", C_SUB, 1);
+            text(x, 178, 60, 0, b, C_TXT, 1);
+            continue;
+        }
         if (id < 0) { text(x, 158, 60, 0, "", C_SUB, 1); text(x, 178, 60, 0, "", C_TXT, 1); continue; }
         fmt_val(b, (uint32_t)id);
         text(x, 158, 60, 0, PDESC[id].label, C_SUB, 1);
@@ -521,7 +606,8 @@ static void draw(uint32_t full)
     dirty = 0;
     draw_leds();
     if (save_at && (int32_t)(H->ms() - save_at) >= 0) {
-        settings_t st = {SET_MAGIC, (uint8_t)preset_i, (uint8_t)bpm, (uint8_t)page, (uint8_t)row};
+        settings_t st = {SET_MAGIC, (uint8_t)preset_i, (uint8_t)bpm, (uint8_t)page, (uint8_t)row, (uint8_t)out_db,
+                         (uint8_t)rnd_pct, {0, 0}};
         H->save(&st, sizeof st);
         save_at = 0;
     }

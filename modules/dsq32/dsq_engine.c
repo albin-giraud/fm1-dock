@@ -464,6 +464,19 @@ static int32_t dly_acc;
 static int32_t vbuf[BLK], mixl[BLK], mixr[BLK], snd[BLK];
 static int32_t dc_x[2], dc_y[2];   /* the output's DC blocker (3.5 Hz), y in Q23 */
 
+/* the output stage: a gain (0..+24 dB), then a stereo-linked peak limiter that holds the result under LIM_T
+ * (instant attack, ~90 ms release): drums have a high crest factor, so this is what makes the module loud */
+static const uint16_t OUT_Q12[25] = {4096, 4596, 5157, 5786, 6492, 7284, 8173, 9170, 10289, 11544, 12953, 14533, 16306,
+                                     18296, 20529, 23034, 25844, 28997, 32536, 36506, 40960, 45958, 51566, 57858, 64917};
+#define LIM_T 31000
+static volatile uint32_t eng_out_db = DSQ_OUT_DEF;
+static int32_t lim_env;
+uint32_t dsq_lim_q8;                  /* the limiter's gain reduction now, dB x 8 (rough, for the screen) */
+
+void dsq_out_gain(uint32_t db) { eng_out_db = db > 24u ? 24u : db; }
+
+static inline int32_t iabs32(int32_t x) { return x < 0 ? -x : x; }
+
 static inline int32_t dc_block(int c, int32_t x)
 {
     dc_y[c] = ((x - dc_x[c]) << 8) + (int32_t)(((int64_t)dc_y[c] * 32751) >> 15);
@@ -550,6 +563,7 @@ void dsq_render(int32_t *out, uint32_t n)
     if (dsq_cur.p[P_D_43]) d = d / 4u * 3u;
     if (d > 2u * DLY_N - 8u) d = 2u * DLY_N - 8u;
     if (d < 8u) d = 8u;
+    int32_t og = OUT_Q12[eng_out_db], gr_max = 0;
     for (uint32_t i = 0; i < n; i++) {
         int32_t l = mixl[i] >> 8, r = mixr[i] >> 8;           /* Q23 -> Q15 */
         l = (int32_t)(((int64_t)l * mstr) >> 14);
@@ -566,7 +580,22 @@ void dsq_render(int32_t *out, uint32_t n)
             l += mul15(o, pl);
             r += mul15(o, pr);
         }
-        out[2 * i] += dc_block(0, l);
-        out[2 * i + 1] += dc_block(1, r);
+        l = (int32_t)(((int64_t)dc_block(0, l) * og) >> 12);
+        r = (int32_t)(((int64_t)dc_block(1, r) * og) >> 12);
+        int32_t pk = iabs32(l) > iabs32(r) ? iabs32(l) : iabs32(r);
+        if (pk > lim_env) lim_env = pk;
+        else lim_env -= (lim_env - pk) >> 12;
+        if (lim_env > LIM_T) {
+            int32_t g = (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)lim_env);   /* Q15, 32-bit division */
+            l = mul15(l, g);
+            r = mul15(r, g);
+            if (lim_env > gr_max) gr_max = lim_env;
+        }
+        out[2 * i] += clamp32(l, -32767, 32767);
+        out[2 * i + 1] += clamp32(r, -32767, 32767);
     }
+    /* reduction in dB x 8 ~ 8 * 20 log10(env / T): log2 by the top bit, 6.02 dB a bit (enough for a meter) */
+    uint32_t q = 0;
+    for (uint32_t e = (uint32_t)gr_max; e > (uint32_t)LIM_T; e >>= 1) q += 48u;
+    dsq_lim_q8 = q;
 }

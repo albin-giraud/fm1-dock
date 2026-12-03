@@ -240,6 +240,25 @@ int main(void)
     ev(HB_EV_ENC | HB_ENC_PRESETS, 2);
     run_ms(2000, wav);
     shot("shot6_preset.ppm");
+    {   /* ENV: a random sound for the bass drum, then black key 9 held + ENV: undo */
+        uint8_t before[NPARAM], after[NPARAM];
+        uint32_t moved = 0, back = 1;
+        ev(HB_EV_KEY_DOWN | 1, 100); ev(HB_EV_KEY_UP | 1, 0);          /* black key 1: the bass drum row */
+        for (uint32_t i = 0; i < NPARAM; i++) before[i] = dsq_cur.p[i];
+        ev(HB_EV_BTN_DOWN | HB_BTN_ENV, 0);
+        for (uint32_t i = 0; i < NPARAM; i++) { after[i] = dsq_cur.p[i]; moved += after[i] != before[i]; }
+        int other = 0;
+        for (uint32_t i = 0; i < NPARAM; i++) if (after[i] != before[i] && PDESC[i].group != 0) other = 1;
+        ev(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); ev(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);   /* MIXER 2: Out, Random */
+        shot("shot6b_random.ppm");
+        ev(HB_EV_KEY_DOWN | 20, 100);                                   /* hold black key 9 */
+        ev(HB_EV_BTN_DOWN | HB_BTN_ENV, 0);
+        ev(HB_EV_KEY_UP | 20, 0);
+        for (uint32_t i = 0; i < NPARAM; i++) if (dsq_cur.p[i] != before[i]) back = 0;
+        printf("random: %u bass drum parameters moved, others untouched %s, undo restores %s\n",
+               moved, other ? "NO" : "yes", back ? "yes" : "NO");
+        if (!moved || other || !back) return 1;
+    }
     /* a MIDI clock at 100 BPM (24 a beat: 1102.5 frames apart), sent before each block as the host does */
     ev(HB_EV_BTN_DOWN | HB_BTN_PLAY, 0);        /* stop the internal clock */
     fh_midi(0xFA, 0, 0);
