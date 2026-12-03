@@ -248,6 +248,8 @@ static uint32_t rnd_next(void)
 static void randomize(uint32_t v)
 {
     const uint8_t *g = GRP[v];
+    rnd_seed ^= H->ms() * 0x9E3779B9u;          /* when it is pressed matters too */
+    if (!rnd_seed) rnd_seed = 0x2545F491u;
     undo_n = GRP_N[v];
     undo_v = (uint8_t)v;
     for (uint32_t i = 0; i < undo_n; i++) {

@@ -89,18 +89,19 @@ h2{margin:0 0 8px;font:700 12px ui-monospace,Menlo,monospace;letter-spacing:.08e
     <div class="map">
       <b>Touches blanches</b><span>les 16 pas de la page affichée. Un appui bref allume ou éteint le pas de la rangée choisie ; une touche tenue + KNOB 1 règle le morph de ce pas (la barre bleue sous la grille)</span>
       <b>Noires 1 à 8</b><span>la rangée : BD, SD, CH, OH, T1, T2, CR, ACC (l'accent). ALGORITHM fait aussi défiler les rangées</span>
-      <b>Noire 9</b><span>fait sonner la voix de la rangée (avec la force de la touche)</span>
+      <b>Noire 9</b><span>fait sonner la voix de la rangée (avec la force de la touche). Tenue + ENV : annule le dernier random</span>
       <b>Noires 10, 11</b><span>les pas 1 à 16 ou 17 à 32 (comme OCT− / OCT+ et ARP)</span>
       <b>SEQ</b><span>St, End, Shfl, Mrph ; un second appui : Lo, Hi (niveaux sans et avec accent), man, On de la rangée</span>
       <b>EDIT</b><span>les réglages de la voix choisie, quatre par page ; chaque appui passe à la page suivante</span>
-      <b>GLO</b><span>le mixeur de la voix : niveau, panoramique, départ Fx, et Mstr ; un second appui : Tune</span>
+      <b>GLO</b><span>le mixeur de la voix : niveau, panoramique, départ Fx, et Mstr ; un second appui : Tune, Out (gain de sortie 0 à +24 dB avant le limiteur, +12 par défaut), Random (amplitude du random, 10 à 100 %)</span>
       <b>FX</b><span>le délai : In, FB, Steps, Eff ; un second appui : Pan, Out, 4/3, marche</span>
       <b>PLAY · REC</b><span>marche/arrêt · morph manuel (Mrph remplace la valeur des pas)</span>
-      <b>SCL · LFO · ENV</b><span>coupe la rangée · copie ses pas 1–16 sur 17–32 · fait sonner la voix</span>
+      <b>SCL · LFO</b><span>coupe la rangée · copie ses pas 1–16 sur 17–32</span>
+      <b>ENV</b><span>random : tire un son au hasard pour la voix de la rangée (ses réglages EDIT bougent d'au plus Random % de leur plage ; 100 % = n'importe où), puis la fait sonner. SAVE le garde</span>
       <b>SAVE</b><span>garde le motif dans l'emplacement utilisateur du preset (une étoile après le nom)</span>
       <b>SELECT · PRESETS</b><span>le tempo (40 à 250 BPM ; une horloge MIDI le remplace) · les presets</span>
     </div>
-    <p class="note">Glisse verticalement sur un encodeur, utilise la molette ou les petits boutons − / +. Au clavier de l'ordinateur : espace = PLAY, A S D F G H J K L ; Z X C V B N = les 16 pas, W E T Y U O P [ = les rangées BD à ACC, ] = écoute, 1 à 4 = SEQ, EDIT, GLO, FX.</p>
+    <p class="note">Glisse verticalement sur un encodeur, utilise la molette ou les petits boutons − / +. Au clavier de l'ordinateur : espace = PLAY, A S D F G H J K L ; Z X C V B N = les 16 pas, W E T Y U O P [ = les rangées BD à ACC, ] = écoute, 1 à 4 = SEQ, EDIT, GLO, FX, R = random (ENV).</p>
     <p class="note small">Ce que cet émulateur teste : le code du module (son, écran, LEDs, réactions aux commandes) tel qu'il est compilé pour fm1-dock, avec un faux hôte (test/fakehost.c, aux polices de l'hôte). Ce qu'il ne teste pas : la puce JieLi elle-même (temps de calcul dans l'interruption audio, mémoire, toolchain). Pour ça, il faut le <span class="mono">.dock</span> dans fm1-emu puis la console fm1-dock. Les presets sont les snapshots d'usine de Native Instruments : cette page est pour ton usage personnel.</p>
   </section>
 </div>
@@ -109,7 +110,7 @@ h2{margin:0 0 8px;font:700 12px ui-monospace,Menlo,monospace;letter-spacing:.08e
 const $ = s => document.querySelector(s);
 const EV = { BTN_DOWN: 0x01000000, BTN_UP: 0x02000000, ENC: 0x03000000, KEY_DOWN: 0x04000000, KEY_UP: 0x05000000 };
 const BTN = { 'OCT−': 0, 'OCT+': 1, FX: 2, SCL: 3, ENV: 4, LFO: 5, EDIT: 6, GLO: 7, HOME: 8, SAVE: 9, ARP: 10, SEQ: 11, PLAY: 12, REC: 13 };
-const BTN_FN = { 'OCT−': 'pas 1-16', 'OCT+': 'pas 17-32', FX: 'DÉLAI', SCL: 'muet', ENV: 'écoute', LFO: 'copie', EDIT: 'VOIX', GLO: 'MIXEUR', HOME: '', SAVE: 'garder', ARP: 'page', SEQ: 'SÉQ.', PLAY: 'marche', REC: 'morph' };
+const BTN_FN = { 'OCT−': 'pas 1-16', 'OCT+': 'pas 17-32', FX: 'DÉLAI', SCL: 'muet', ENV: 'random', LFO: 'copie', EDIT: 'VOIX', GLO: 'MIXEUR', HOME: '', SAVE: 'garder', ARP: 'page', SEQ: 'SÉQ.', PLAY: 'marche', REC: 'morph' };
 const BTN_ORDER = ['OCT−', 'FX', 'SCL', 'ENV', 'LFO', 'EDIT', 'GLO', 'OCT+', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY', 'REC'];
 const ENC = { SELECT: 0, ALGORITHM: 1, KNOB1: 2, KNOB2: 3, KNOB3: 4, KNOB4: 5, PRESETS: 6 };
 const STORE_KEY = 'dsq32-fm1-store';
@@ -249,7 +250,7 @@ function renderLeds() {
 
 /* ---- the computer keyboard ---- */
 const KW = 'asdfghjkl;zxcvbn', KB = 'wetyuop[]-=';
-const PAGE_KEYS = { '1': 'SEQ', '2': 'EDIT', '3': 'GLO', '4': 'FX' };
+const PAGE_KEYS = { '1': 'SEQ', '2': 'EDIT', '3': 'GLO', '4': 'FX', 'r': 'ENV' };
 const held = new Set();
 addEventListener('keydown', e => {
   if (!$('#kbd').checked || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
