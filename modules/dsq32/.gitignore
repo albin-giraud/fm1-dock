@@ -1,0 +1,4 @@
+# NI's snapshots (sequences and sounds by Rob Acid), from DSQ-32.ens by tools/ens2presets.py: never publish
+dsq32_presets.h
+test/out/
+web/dsq32.wasm
