@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DSQ-32 · émulateur du module FM-1</title>
+<script src="emu-core.js"></script>
+<style>
+:root{--bg:#120f17;--pcb:#241c30;--pcb2:#2c2238;--line:#4a3a5e;--silk:#efe9f4;--dim:#b3a6c2;--cu:#ff8a3d;--acc:#f2d14a;--hot:#ff5a3d;--case:#1a1d1c;--case2:#232726}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--silk);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:calc(10px + env(safe-area-inset-top)) 10px calc(24px + env(safe-area-inset-bottom))}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{margin:0;font:800 18px ui-monospace,Menlo,monospace;letter-spacing:.08em}
+h1 small{display:block;font-weight:500;font-size:11px;color:var(--dim);letter-spacing:.04em;margin-top:4px}
+.status{font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
+.status.ok{color:#7dffb0}.status.err{color:#ff9a8a}
+.unit{background:linear-gradient(180deg,var(--case2),var(--case));border:1px solid #333;border-radius:16px;padding:14px;box-shadow:0 10px 30px #0008;display:flex;flex-direction:column;gap:14px;user-select:none;-webkit-user-select:none}
+.top{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start}
+.screenbox{position:relative;width:min(100%,360px);aspect-ratio:1/1;background:#000;border-radius:6px;border:3px solid #050505;box-shadow:inset 0 0 0 1px #333}
+canvas#scr{width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;display:block;border-radius:3px}
+.power{position:absolute;inset:0;display:grid;place-items:center;background:#000c;border-radius:3px}
+.power button{background:var(--acc);color:#1a1405;border:none;border-radius:10px;padding:14px 18px;font:850 15px system-ui,sans-serif;cursor:pointer}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.encs{display:flex;gap:10px;flex-wrap:wrap}
+.enc{display:flex;flex-direction:column;align-items:center;gap:4px;width:74px}
+.enc .dial{width:54px;height:54px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#3a3f3d,#151716);border:2px solid #0a0a0a;box-shadow:0 2px 0 #000,inset 0 0 0 2px #2c302e;position:relative;touch-action:none;cursor:ns-resize}
+.enc .dial i{position:absolute;left:50%;top:5px;width:3px;height:14px;margin-left:-1.5px;border-radius:2px;background:#f4f4f4;transform-origin:50% 22px}
+.enc .nm{font:700 10px ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;white-space:nowrap}
+.enc .fn{font:10px ui-monospace,Menlo,monospace;color:var(--acc);white-space:nowrap;height:12px}
+.enc .pm{display:flex;gap:4px}
+.enc .pm button{width:24px;height:20px;border-radius:5px;border:1px solid #3a3a3a;background:#111;color:var(--dim);font:700 12px ui-monospace,monospace;cursor:pointer;padding:0;line-height:1}
+.knobs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;justify-items:center}
+.btns{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.btn{display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:none;color:var(--silk);cursor:pointer;padding:0;font:inherit}
+.btn .cap{width:100%;max-width:58px;height:30px;border-radius:7px;background:linear-gradient(180deg,#3a3e3c,#252827);border:1px solid #0a0a0a;box-shadow:0 2px 0 #000;display:grid;place-items:center;font:800 10px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:#e8e8e8}
+.btn.down .cap{transform:translateY(2px);box-shadow:none}
+.btn .led,.key .led{width:8px;height:8px;border-radius:50%;background:#2a0d0a;box-shadow:inset 0 0 0 1px #000}
+.led.l1{background:#ff5a3d;box-shadow:0 0 8px #ff5a3d}
+.led.l2{background:#8a3a2a;box-shadow:0 0 3px #8a3a2a}
+.btn .fn{font:9px ui-monospace,Menlo,monospace;color:var(--acc);height:11px;white-space:nowrap}
+.kb{position:relative;height:150px;touch-action:none}
+.key{position:absolute;bottom:0;border:1px solid #000;border-radius:0 0 6px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;padding-bottom:7px}
+.key.w{background:linear-gradient(180deg,#e9e9e6,#cfcfca);height:150px;z-index:1}
+.key.b{background:linear-gradient(180deg,#2a2a2a,#0e0e0e);height:92px;z-index:2;border-radius:0 0 5px 5px}
+.key.down.w{background:#bcbcb6}.key.down.b{background:#3a3a3a}
+.key .t{font:700 10px ui-monospace,Menlo,monospace;color:#333}
+.key.b .t{color:#ccc;font-size:9px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row label{font:11px ui-monospace,Menlo,monospace;color:var(--dim)}
+input[type=range]{accent-color:var(--cu)}
+section{background:linear-gradient(180deg,var(--pcb2),var(--pcb));border:1px solid var(--line);border-radius:12px;padding:12px}
+h2{margin:0 0 8px;font:700 12px ui-monospace,Menlo,monospace;letter-spacing:.08em}
+.map{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12.5px;line-height:1.45}
+.map b{font:700 11.5px ui-monospace,Menlo,monospace;color:var(--acc);white-space:nowrap}
+.note{font-size:12px;color:var(--dim);line-height:1.55;margin:8px 0 0}
+.small{font-size:11.5px}
+@media (max-width:640px){.top{grid-template-columns:1fr}.screenbox{width:100%;max-width:360px;margin:0 auto}.btns{grid-template-columns:repeat(5,1fr)}.encs{justify-content:center}.kb{height:120px}.key.w{height:120px}.key.b{height:74px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>DSQ-32 · ÉMULATEUR FM-1<small>le module fm1-dock compilé en WebAssembly · même code C que sur la machine</small></h1>
+    <div class="status" id="status">éteint</div>
+  </header>
+
+  <div class="unit" id="unit">
+    <div class="top">
+      <div class="screenbox">
+        <canvas id="scr" width="240" height="240"></canvas>
+        <div class="power" id="power"><button id="on">Allumer</button></div>
+      </div>
+      <div class="side">
+        <div class="encs" id="encTop"></div>
+        <div class="knobs" id="knobs"></div>
+      </div>
+    </div>
+    <div class="btns" id="btns"></div>
+    <div class="kb" id="kb"></div>
+    <div class="row"><label for="master">MASTER</label><input id="master" type="range" min="0" max="100" value="80"><span class="status" id="mv">80</span>
+      <label style="margin-left:auto"><input type="checkbox" id="kbd" checked> clavier de l'ordinateur</label></div>
+  </div>
+
+  <section>
+    <h2>COMMANDES DU MODULE</h2>
+    <div class="map">
+      <b>Touches blanches</b><span>les 16 pas de la page affichée. Un appui bref allume ou éteint le pas de la rangée choisie ; une touche tenue + KNOB 1 règle le morph de ce pas (la barre bleue sous la grille)</span>
+      <b>Noires 1 à 8</b><span>la rangée : BD, SD, CH, OH, T1, T2, CR, ACC (l'accent). ALGORITHM fait aussi défiler les rangées</span>
+      <b>Noire 9</b><span>fait sonner la voix de la rangée (avec la force de la touche). Tenue + ENV : annule le dernier random</span>
+      <b>Noires 10, 11</b><span>les pas 1 à 16 ou 17 à 32 (comme OCT− / OCT+ et ARP)</span>
+      <b>SEQ</b><span>St, End, Shfl, Mrph ; un second appui : Lo, Hi (niveaux sans et avec accent), man, On de la rangée</span>
+      <b>EDIT</b><span>les réglages de la voix choisie, quatre par page ; chaque appui passe à la page suivante</span>
+      <b>GLO</b><span>le mixeur de la voix : niveau, panoramique, départ Fx, et Mstr ; un second appui : Tune, Out (gain de sortie 0 à +24 dB avant le limiteur, +12 par défaut), Random (amplitude du random, 10 à 100 %)</span>
+      <b>FX</b><span>le délai : In, FB, Steps, Eff ; un second appui : Pan, Out, 4/3, marche</span>
+      <b>PLAY · REC</b><span>marche/arrêt · morph manuel (Mrph remplace la valeur des pas)</span>
+      <b>SCL · LFO</b><span>coupe la rangée · copie ses pas 1–16 sur 17–32</span>
+      <b>ENV</b><span>random : tire un son au hasard pour la voix de la rangée (ses réglages EDIT bougent d'au plus Random % de leur plage ; 100 % = n'importe où), puis la fait sonner. SAVE le garde</span>
+      <b>SAVE</b><span>garde le motif et son tempo à la place du preset (36 au plus ; une étoile après le nom)</span>
+      <b>SELECT · PRESETS</b><span>le tempo (40 à 250 BPM ; une horloge MIDI le remplace) · les 48 presets : les 30 d'origine (Rob Acid), 15 inspirés de Kraftwerk (KW), Einstürzende Neubauten (EN), Joy Division (JD), Prince (PR) et The Cure (TC), qui règlent aussi le tempo, puis 3 de ce portage. Sur la page EDIT, PRESETS fait défiler les sons de la piste choisie : 22 par piste : 3 house, 3 techno, 3 ambient, 3 industriels, puis 2 par artiste (Kraftwerk, Neubauten, Joy Division, Prince, The Cure) (le nom s'affiche en bas, avec * une fois retouché ; noire 9 tenue + ENV revient au son d'avant)</span>
+    </div>
+    <p class="note">Glisse verticalement sur un encodeur, utilise la molette ou les petits boutons − / +. Au clavier de l'ordinateur : espace = PLAY, A S D F G H J K L ; Z X C V B N = les 16 pas, W E T Y U O P [ = les rangées BD à ACC, ] = écoute, 1 à 4 = SEQ, EDIT, GLO, FX, R = random (ENV).</p>
+    <p class="note small">Ce que cet émulateur teste : le code du module (son, écran, LEDs, réactions aux commandes) tel qu'il est compilé pour fm1-dock, avec un faux hôte (test/fakehost.c, aux polices de l'hôte). Ce qu'il ne teste pas : la puce JieLi elle-même (temps de calcul dans l'interruption audio, mémoire, toolchain). Pour ça, il faut le <span class="mono">.dock</span> dans fm1-emu puis la console fm1-dock. Les presets sont les snapshots d'usine de Native Instruments : cette page est pour ton usage personnel.</p>
+  </section>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const EV = { BTN_DOWN: 0x01000000, BTN_UP: 0x02000000, ENC: 0x03000000, KEY_DOWN: 0x04000000, KEY_UP: 0x05000000 };
+const BTN = { 'OCT−': 0, 'OCT+': 1, FX: 2, SCL: 3, ENV: 4, LFO: 5, EDIT: 6, GLO: 7, HOME: 8, SAVE: 9, ARP: 10, SEQ: 11, PLAY: 12, REC: 13 };
+const BTN_FN = { 'OCT−': 'pas 1-16', 'OCT+': 'pas 17-32', FX: 'DÉLAI', SCL: 'muet', ENV: 'random', LFO: 'copie', EDIT: 'VOIX', GLO: 'MIXEUR', HOME: '', SAVE: 'garder', ARP: 'page', SEQ: 'SÉQ.', PLAY: 'marche', REC: 'morph' };
+const BTN_ORDER = ['OCT−', 'FX', 'SCL', 'ENV', 'LFO', 'EDIT', 'GLO', 'OCT+', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY', 'REC'];
+const ENC = { SELECT: 0, ALGORITHM: 1, KNOB1: 2, KNOB2: 3, KNOB3: 4, KNOB4: 5, PRESETS: 6 };
+const STORE_KEY = 'dsq32-fm1-store';
+const BLACK_NAMES = ['BD', 'SD', 'CH', 'OH', 'T1', 'T2', 'CR', 'AC', '♪', '1-16', '17-32'];
+
+let ctx = null, node = null, core = null, sendUi = () => {}, leds = new Uint8Array(64), started = false;
+function status(t, cls) { const s = $('#status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
+function loadStore() { try { const s = localStorage.getItem(STORE_KEY); if (s) return Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch (e) {} return null; }
+function saveStore(u) { try { localStorage.setItem(STORE_KEY, btoa(String.fromCharCode(...u))); } catch (e) {} }
+
+const cv = $('#scr'), g = cv.getContext('2d'), img = g.createImageData(240, 240);
+function showFrame(fb, l, store) {
+  const d = img.data;
+  for (let i = 0, j = 0; i < 57600; i++, j += 4) {
+    const c = fb[i];
+    d[j] = ((c >> 11) & 31) * 255 / 31; d[j + 1] = ((c >> 5) & 63) * 255 / 63; d[j + 2] = (c & 31) * 255 / 31; d[j + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  leds = l; renderLeds();
+  if (store) saveStore(store);
+}
+
+async function start() {
+  if (started) return;
+  started = true;
+  $('#on').disabled = true;
+  status('démarrage…');
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  let AC = window.AudioContext || window.webkitAudioContext;
+  try { ctx = new AC({ sampleRate: 44100 }); } catch (e) { ctx = new AC(); }
+  const r = ctx.resume(); if (r && r.catch) r.catch(() => {});
+  const bytes = await (await fetch('dsq32.wasm')).arrayBuffer();
+  const mod = await WebAssembly.compile(bytes);
+  const store = loadStore();
+  let note = ctx.sampleRate !== 44100 ? ` · attention : la carte son tourne à ${ctx.sampleRate} Hz, le module attend 44,1 kHz (hauteurs et tempo décalés)` : '';
+  try {
+    if (!ctx.audioWorklet) throw 0;
+    await ctx.audioWorklet.addModule('emu-core.js');
+    node = new AudioWorkletNode(ctx, 'dsq32-emu', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    node.port.onmessage = ev => {
+      const m = ev.data;
+      if (m.type === 'frame') showFrame(m.fb, m.leds, m.store);
+      else if (m.type === 'booted') status((m.r === 0 ? 'module prêt' : 'init() a renvoyé ' + m.r) + note, m.r === 0 ? 'ok' : 'err');
+      else if (m.type === 'error') status('erreur : ' + m.msg, 'err');
+    };
+    node.port.postMessage({ type: 'init', module: mod, store });
+    sendUi = (ev, arg) => node.port.postMessage({ type: 'ui', ev, arg });
+    node.port.postMessage({ type: 'master', v: $('#master').value / 100 });
+    node.connect(ctx.destination);
+  } catch (e) {
+    const inst = await WebAssembly.instantiate(mod, {});
+    core = EmuCore(inst);
+    const rr = core.boot(store);
+    node = ctx.createScriptProcessor(1024, 0, 2);
+    node.onaudioprocess = ev => { const b = ev.outputBuffer; core.process(b.getChannelData(0), b.getChannelData(1), b.length); };
+    node.connect(ctx.destination);
+    sendUi = (ev, arg) => core.ui(ev, arg);
+    core.setMaster($('#master').value / 100);
+    const loop = () => { const f = core.frame(); showFrame(f.fb, f.leds, f.store); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    status((rr === 0 ? 'module prêt (mode compatible)' : 'init() a renvoyé ' + rr) + note, rr === 0 ? 'ok' : 'err');
+  }
+  $('#power').style.display = 'none';
+}
+$('#on').onclick = start;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume(); });
+$('#master').oninput = e => { const v = e.target.value / 100; $('#mv').textContent = e.target.value; if (node && node.port) node.port.postMessage({ type: 'master', v }); if (core) core.setMaster(v); };
+
+/* ---- encoders ---- */
+function encoder(parent, name, label, fnText) {
+  const box = document.createElement('div'); box.className = 'enc';
+  box.innerHTML = `<div class="dial" role="slider" tabindex="0" aria-label="${label}"><i></i></div><div class="nm">${label}</div><div class="fn">${fnText || ''}</div><div class="pm"><button aria-label="${label} moins">−</button><button aria-label="${label} plus">+</button></div>`;
+  parent.appendChild(box);
+  const dial = box.querySelector('.dial'), ptr = dial.querySelector('i');
+  let ang = 0, acc = 0, sy = 0, id = null;
+  const turn = c => { if (!c) return; ang += c * 15; ptr.style.transform = `rotate(${ang}deg)`; sendUi(EV.ENC | ENC[name], c); };
+  dial.addEventListener('pointerdown', e => { id = e.pointerId; dial.setPointerCapture(id); sy = e.clientY; acc = 0; e.preventDefault(); });
+  dial.addEventListener('pointermove', e => { if (e.pointerId !== id) return; acc += sy - e.clientY; sy = e.clientY; const c = Math.trunc(acc / 7); if (c) { acc -= c * 7; turn(c); } });
+  const up = e => { if (e.pointerId === id) id = null; };
+  dial.addEventListener('pointerup', up); dial.addEventListener('pointercancel', up);
+  dial.addEventListener('wheel', e => { e.preventDefault(); turn(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+  dial.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { turn(1); e.preventDefault(); } if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { turn(-1); e.preventDefault(); } });
+  const [m, p] = box.querySelectorAll('.pm button');
+  m.onclick = () => turn(-1); p.onclick = () => turn(1);
+}
+encoder($('#encTop'), 'SELECT', 'SELECT', 'tempo');
+encoder($('#encTop'), 'ALGORITHM', 'ALGORITHM', 'rangée');
+encoder($('#encTop'), 'PRESETS', 'PRESETS', 'presets');
+['KNOB1', 'KNOB2', 'KNOB3', 'KNOB4'].forEach((n, i) => encoder($('#knobs'), n, 'KNOB ' + (i + 1), ''));
+
+/* ---- buttons ---- */
+const btnEls = {};
+BTN_ORDER.forEach(nm => {
+  const b = document.createElement('button'); b.className = 'btn'; b.setAttribute('aria-label', nm);
+  b.innerHTML = `<span class="led"></span><span class="cap">${nm}</span><span class="fn">${BTN_FN[nm]}</span>`;
+  const id = BTN[nm];
+  b.addEventListener('pointerdown', e => { b.classList.add('down'); sendUi(EV.BTN_DOWN | id, 0); e.preventDefault(); });
+  const up = () => { if (b.classList.contains('down')) { b.classList.remove('down'); sendUi(EV.BTN_UP | id, 0); } };
+  b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
+  $('#btns').appendChild(b); btnEls[id] = b;
+});
+
+/* ---- the keyboard: 27 keys, F3 (0) .. G5 (26) ---- */
+const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
+const BLACK = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25];
+const keyEls = {};
+function layoutKeys() {
+  const kb = $('#kb'), W = kb.clientWidth / 16;
+  WHITE.forEach((k, i) => { const el = keyEls[k]; el.style.left = (i * W) + 'px'; el.style.width = (W - 1) + 'px'; });
+  BLACK.forEach(k => {
+    const wi = WHITE.findIndex(w => w > k);
+    const el = keyEls[k]; el.style.width = (W * 0.62) + 'px'; el.style.left = (wi * W - W * 0.31) + 'px';
+  });
+}
+(function buildKeys() {
+  const kb = $('#kb');
+  for (let k = 0; k < 27; k++) {
+    const w = WHITE.includes(k), el = document.createElement('div');
+    el.className = 'key ' + (w ? 'w' : 'b');
+    const bi = BLACK.indexOf(k);
+    const t = w ? String(WHITE.indexOf(k) + 1) : BLACK_NAMES[bi];
+    el.innerHTML = `<span class="led"></span><span class="t">${t}</span>`;
+    el.setAttribute('aria-label', w ? 'pas ' + t : 'touche ' + t);
+    el.addEventListener('pointerdown', e => { el.classList.add('down'); sendUi(EV.KEY_DOWN | k, 100); e.preventDefault(); });
+    const up = () => { if (el.classList.contains('down')) { el.classList.remove('down'); sendUi(EV.KEY_UP | k, 0); } };
+    el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up);
+    kb.appendChild(el); keyEls[k] = el;
+  }
+  layoutKeys();
+  addEventListener('resize', layoutKeys);
+})();
+
+function renderLeds() {
+  for (const id in btnEls) btnEls[id].querySelector('.led').className = 'led' + (leds[id] === 1 ? ' l1' : leds[id] === 2 ? ' l2' : '');
+  for (let k = 0; k < 27; k++) { const v = leds[14 + k]; keyEls[k].querySelector('.led').className = 'led' + (v === 1 ? ' l1' : v === 2 ? ' l2' : ''); }
+}
+
+/* ---- the computer keyboard ---- */
+const KW = 'asdfghjkl;zxcvbn', KB = 'wetyuop[]-=';
+const PAGE_KEYS = { '1': 'SEQ', '2': 'EDIT', '3': 'GLO', '4': 'FX', 'r': 'ENV' };
+const held = new Set();
+addEventListener('keydown', e => {
+  if (!$('#kbd').checked || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const c = e.key.toLowerCase();
+  if (c === ' ') { e.preventDefault(); if (!started) { start(); return; } sendUi(EV.BTN_DOWN | BTN.PLAY, 0); sendUi(EV.BTN_UP | BTN.PLAY, 0); return; }
+  if (!started) return;
+  if (PAGE_KEYS[c]) { const id = BTN[PAGE_KEYS[c]]; sendUi(EV.BTN_DOWN | id, 0); sendUi(EV.BTN_UP | id, 0); return; }
+  let k = -1;
+  if (KW.includes(c)) k = WHITE[KW.indexOf(c)]; else if (KB.includes(c)) k = BLACK[KB.indexOf(c)];
+  if (k >= 0 && !held.has(k)) { held.add(k); keyEls[k].classList.add('down'); sendUi(EV.KEY_DOWN | k, 100); }
+});
+addEventListener('keyup', e => {
+  const c = e.key.toLowerCase();
+  let k = -1;
+  if (KW.includes(c)) k = WHITE[KW.indexOf(c)]; else if (KB.includes(c)) k = BLACK[KB.indexOf(c)];
+  if (k >= 0 && held.has(k)) { held.delete(k); keyEls[k].classList.remove('down'); sendUi(EV.KEY_UP | k, 0); }
+});
+
+g.fillStyle = '#000'; g.fillRect(0, 0, 240, 240);
+</script>
+</body>
+</html>
