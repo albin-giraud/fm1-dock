@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds the DSQ-32 module and publishes its .dock as a downloadable artifact ("packages") of the run, to deploy with
+# tools/dock.py deploy (or the Firmware Hub's page). Same shared build as release.yml; no release is made.
+name: dsq32-dock
+on:
+  workflow_dispatch:
+  push:
+    branches: [dsq32]
+jobs:
+  build:
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      build: ./build.sh --modules dsq32
+      packages: build/modules/dsq32.dock
