@@ -10,18 +10,21 @@
 #include "dsq_engine.h"
 #include "../dsq_engine.c"
 #include "presets_any.h"
+#include "../dsq_presets_artist.h"
 
 static void w32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
 static void w16(FILE *f, uint16_t v) { fwrite(&v, 2, 1, f); }
 
 int main(int argc, char **argv)
 {
-    int pi = argc > 1 ? atoi(argv[1]) : 4;
+    int art = argc > 1 && argv[1][0] == 'a';          /* a0 .. a14: the artists' presets, at their tempo */
+    int pi = argc > 1 ? atoi(argv[1] + art) : 4;
     int secs = argc > 2 ? atoi(argv[2]) : 8;
     int bpm = argc > 3 ? atoi(argv[3]) : 128;
     const char *path = argc > 4 ? argv[4] : "out.wav";
     dsq_init();
-    dsq_preset(preset_any(pi));
+    dsq_preset(art ? &DSQ_ARTIST[pi % DSQ_NARTIST] : preset_any(pi));
+    if (art) bpm = DSQ_ARTIST[pi % DSQ_NARTIST].bpm;
     dsq_tempo((uint32_t)bpm);
     dsq_play(1);
     uint32_t frames = (uint32_t)secs * 44100u / 256u * 256u;
@@ -55,7 +58,7 @@ int main(int argc, char **argv)
     }
     fclose(f);
     printf("%-16s %3d BPM  peak %6d (raw %6d)  clipped %u samples  render avg %llu us, worst %llu us (budget 5805)\n",
-           preset_any(pi)->name, bpm, peak, peak_raw, clipped,
+           dsq_cur.name, bpm, peak, peak_raw, clipped,
            (unsigned long long)(total / (frames / 256) / 1000), (unsigned long long)(worst / 1000));
     return 0;
 }

@@ -10,13 +10,14 @@
  *   PLAY play / stop   REC manual morph   SCL mute the row   LFO copy steps 1-16 to 17-32
  *   ENV  random sound for the row's voice (GLO page 2, KNOB 3: how far); black key 9 held + ENV: undo
  *   SAVE keep the pattern in the preset's user slot
- *   SELECT tempo       PRESETS the pattern; on the EDIT page, the row's sound (12 a track: house, techno,
+ *   SELECT tempo       PRESETS the pattern (NI's, the artists' with their tempo, this port's); on the EDIT page, the row's sound (12 a track: house, techno,
  *                      ambient, industrial; black key 9 held + ENV undoes it too)
  * MIDI: General MIDI drum notes sound the voices; the clock (F8, start, stop) drives the sequencer. */
 #include "hb_module.h"
 #include "dsq_engine.h"
 #include "dsq_presets_own.h"
 #include "dsq_sounds.h"
+#include "dsq_presets_artist.h"
 #if defined(__has_include) && !defined(DSQ_NO_FACTORY)
 #if __has_include("dsq32_presets.h")
 #include "dsq32_presets.h"
@@ -85,33 +86,49 @@ static void fmt_val(char *b, uint32_t id)
 
 /* ---------------------------------------------------------------- presets */
 
+/* the list: NI's snapshots (init + Rob Acid's 29; without them, this port's init), the artists' presets, then
+ * this port's own three */
 #ifdef DSQ_HAVE_FACTORY
-#define NPRESET DSQ_NFACTORY
+#define N_NI DSQ_NFACTORY
 #else
-#define NPRESET DSQ_NOWN
+#define N_NI 1u
 #endif
-#define USER_SLOTS 30u
-#define USER_MAGIC (0x44535133u ^ ((uint32_t)NPARAM << 20)) /* "DSQ3", and the layout */
+#define NPRESET (N_NI + DSQ_NARTIST + DSQ_NOWN - 1u)
+#define K_START (N_NI > 4u ? 4u : N_NI + DSQ_NARTIST + 1u)   /* electro 01, or this port's electro */
 
-typedef struct { uint32_t magic, used; dsq_preset_t slot[USER_SLOTS]; } user_bank_t;
+/* the user bank: the edited presets, up to UB_N of them, each with the list's index it replaces */
+#define UB_N 36u
+#define USER_MAGIC (0x44535134u ^ ((uint32_t)NPARAM << 20) ^ ((uint32_t)sizeof(dsq_preset_t) << 8))
+typedef struct { uint32_t magic, n; uint8_t idx[UB_N]; dsq_preset_t slot[UB_N]; } user_bank_t;
+typedef char ub_fits_a_bank[sizeof(user_bank_t) <= HB_BANK_MAX ? 1 : -1];
 static user_bank_t ub;
+
+static int ub_find(uint32_t k)
+{
+    if (ub.magic != USER_MAGIC) return -1;
+    for (uint32_t i = 0; i < ub.n && i < UB_N; i++) if (ub.idx[i] == k) return (int)i;
+    return -1;
+}
 
 typedef struct { uint32_t magic; uint8_t preset, bpm, page, row, out_db, rnd_pct, pad[2]; } settings_t;
 #define SET_MAGIC 0x44535132u
 
 static void preset_factory(uint32_t k, dsq_preset_t *o)
 {
+    uint32_t own;
 #ifdef DSQ_HAVE_FACTORY
-    bcopy8(o, &DSQ_FACTORY[k], sizeof *o);
-#else
-    const dsq_own_t *s = &DSQ_OWN[k];
+    if (k < N_NI) { bcopy8(o, &DSQ_FACTORY[k], sizeof *o); return; }
+#endif
+    if (k < N_NI) own = 0;                                  /* this port's init (without NI's snapshots) */
+    else if (k < N_NI + DSQ_NARTIST) { bcopy8(o, &DSQ_ARTIST[k - N_NI], sizeof *o); return; }
+    else own = k - N_NI - DSQ_NARTIST + 1u;                 /* this port's own, after its init */
+    const dsq_own_t *s = &DSQ_OWN[own];
     bzero8(o, sizeof *o);
     for (uint32_t i = 0; i < NPARAM; i++) o->p[i] = PDESC[i].def;
     o->p[P_S_END] = (uint8_t)(s->end - 1u);
     for (uint32_t i = 0; i < 8; i++) o->grid[i] = s->grid[i];
     for (uint32_t i = 0; i < NSTEP; i++) o->morph[i] = s->morph[i];
     for (uint32_t i = 0; i < 15 && s->name[i]; i++) o->name[i] = s->name[i];
-#endif
 }
 
 static int bank_ok(void) { return H->size >= __builtin_offsetof(hb_host_t, bank_save) + sizeof(void *) && H->bank_load; }
@@ -161,8 +178,10 @@ static void later_save(void) { save_at = H->ms() + 2000u; }
 static void load_preset(uint32_t k)
 {
     dsq_preset_t tmp;
-    if (ub.magic == USER_MAGIC && ((ub.used >> k) & 1u)) bcopy8(&tmp, &ub.slot[k], sizeof tmp);
+    int u = ub_find(k);
+    if (u >= 0) bcopy8(&tmp, &ub.slot[u], sizeof tmp);
     else preset_factory(k, &tmp);
+    if (tmp.bpm >= 40 && !dsq_ext()) { bpm = tmp.bpm; dsq_tempo(bpm); }   /* a preset with its tempo */
     dsq_preset(&tmp);
     for (uint32_t v = 0; v < NVOICE; v++) snd_sel[v] = 0xFF;
     preset_i = k;
@@ -172,10 +191,16 @@ static void load_preset(uint32_t k)
 
 static void save_user(void)
 {
-    if (!bank_ok() || preset_i >= USER_SLOTS) { set_msg("NO BANK", 1500); return; }
-    ub.magic = USER_MAGIC;
-    ub.used |= 1u << preset_i;
-    bcopy8(&ub.slot[preset_i], &dsq_cur, sizeof dsq_cur);
+    if (!bank_ok()) { set_msg("NO BANK", 1500); return; }
+    if (ub.magic != USER_MAGIC) { bzero8(&ub, sizeof ub); ub.magic = USER_MAGIC; }
+    int u = ub_find(preset_i);
+    if (u < 0) {
+        if (ub.n >= UB_N) { set_msg("BANK FULL (36 EDITED)", 1500); return; }
+        u = (int)ub.n++;
+        ub.idx[u] = (uint8_t)preset_i;
+    }
+    dsq_cur.bpm = (uint8_t)bpm;                 /* kept with its tempo */
+    bcopy8(&ub.slot[u], &dsq_cur, sizeof dsq_cur);
     set_msg(H->bank_save(&ub, sizeof ub) == 0 ? "SAVED" : "SAVE FAILED", 1500);
     dirty |= D_TOP;
 }
@@ -329,10 +354,10 @@ static int init(const hb_host_t *h)
     bzero8(&ub, sizeof ub);
     if (bank_ok() && (H->bank_load(&ub, sizeof ub) != 0 || ub.magic != USER_MAGIC)) bzero8(&ub, sizeof ub);
     settings_t st;
-    uint32_t k = 4u < NPRESET ? 4u : 1u;   /* electro 01, or this port's electro */
+    uint32_t k = K_START, sbpm = 0;
     if (H->load(&st, sizeof st) == 0 && st.magic == SET_MAGIC) {
         if (st.preset < NPRESET) k = st.preset;
-        if (st.bpm >= 40) bpm = st.bpm;
+        if (st.bpm >= 40) sbpm = st.bpm;
         page = st.page <= PG_FX2 ? st.page : PG_SEQ;
         row = st.row & 7u;
         if (st.out_db <= 24) out_db = st.out_db;
@@ -342,6 +367,7 @@ static int init(const hb_host_t *h)
     rnd_seed ^= H->ms() * 0x9E3779B9u;
     dsq_tempo(bpm);
     load_preset(k);
+    if (sbpm) { bpm = sbpm; dsq_tempo(bpm); }   /* the tempo it was left at */
     select_row(row);
     save_at = 0;
     for (uint32_t i = 0; i < sizeof led_st; i++) led_st[i] = 0xFF;
@@ -522,7 +548,7 @@ static void draw_top(void)
     p = put_u(p, preset_i + 1u);
     p = put_s(p, " ");
     p = put_s(p, dsq_cur.name);
-    if (ub.magic == USER_MAGIC && ((ub.used >> preset_i) & 1u)) put_s(p, "*");
+    if (ub_find(preset_i) >= 0) put_s(p, "*");
     text(4, 4, 160, 0, b, C_TXT, 0);
     if (dsq_ext()) { p = put_s(b, "EXT "); p = put_u(p, dsq_ext_bpm()); }
     else p = put_u(b, bpm);

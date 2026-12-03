@@ -24,16 +24,25 @@ uv run --with python-rtmidi tools/dock.py deploy build/modules/dsq32.dock     # 
 
 ## The presets
 
-NI's 30 snapshots are not in this tree. `tools/ens2presets.py` reads them from your copy of the ensemble
-(Reaktor 3/4 format, uncompressed) and writes `dsq32_presets.h`, which `.gitignore` keeps out:
+The list PRESETS steps through, 48 patterns:
 
-```sh
-python3 -I modules/dsq32/tools/ens2presets.py DSQ-32.ens modules/dsq32/dsq32_presets.h
-```
+1. NI's 30 snapshots (init and Rob Acid's 29), in DSQ32's order (electro 01 is number 5). They are in
+   `dsq32_presets.h`, committed here at the repository owner's choice; `tools/ens2presets.py` makes it again
+   from a copy of the ensemble (Reaktor 3/4 format, uncompressed). The three instruments of the ensemble keep
+   their snapshots in three banks, each in its own order, so the script matches them by name. They keep the
+   tempo playing.
+2. 15 presets inspired by five artists, three each, with their tempo (`tools/presets_def.py`, made into
+   `dsq_presets_artist.h` by `tools/presets.py`; their kits are track sounds, below):
+   - Kraftwerk (KW): Roboter 116, Zahlen 112, Trans Europa 112: dry electronic drums, straight, echoes on metal;
+   - Einstuerzende Neubauten (EN): Metallarbeit 104, Kollaps 96 (a 13-step loop), Stahlgroove 122: struck metal;
+   - Joy Division (JD): Lost Ctrl 138, Atrocity 128, Transmit 150: dry, tight, toms and a short slap echo;
+   - Prince (PR): Doves 126, Kiss Me 112, Purple Funk 119: drum machine funk, claps, swing, a pulse bass;
+   - The Cure (TC): Forest 142, Pornography 132, Heaven 152: roomy, driving, tribal toms, long washes.
+   Loading one sets its tempo (not while a MIDI clock leads).
+3. This port's own three (four floor, electro, broken), with the default sounds (`dsq_presets_own.h`).
 
-With that file the module has the ensemble's 30 patterns, in DSQ32's order (electro 01 is number 5). Without
-it, it has four patterns of its own, with the default sounds (`dsq_presets_own.h`). The three instruments of
-the ensemble keep their snapshots in three banks, each in its own order, so the script matches them by name.
+Without `dsq32_presets.h` (or with `-DDSQ_NO_FACTORY`), the list starts with this port's init instead of NI's.
+SAVE keeps up to 36 edited presets in the module's bank (8 KiB), each with the tempo it was saved at.
 
 `tools/params.py` is the one list of the 130 parameters (range, step, default, label). `tools/gen.py` turns it
 into `dsq_gen.h`: the parameter table and every integer table the engine uses (pitch, filter, envelope
@@ -54,7 +63,7 @@ times, dB, tanh, pan).
 | FX | Delay In, FB, Steps, Eff; press again: Pan, Out, 4/3, on |
 | PLAY, REC | Play / stop; manual morph (Mrph instead of the steps' values) |
 | SCL, LFO | Mute the row; copy its steps 1-16 to 17-32 |
-| SAVE | Keep the pattern in the preset's user slot (the module's bank; the sound stalls ~100 ms) |
+| SAVE | Keep the pattern and the tempo in the module's bank, in place of the preset (36 at most; the sound stalls ~100 ms) |
 | SELECT, PRESETS | Tempo 40-250 BPM; the pattern. On the EDIT page, PRESETS steps through the row's track sounds instead (below) |
 | MIDI | General MIDI drum notes (36 BD, 38 SD, 42 CH, 46 OH, 48 T1, 45 T2, 49 CR); the clock (F8, FA, FB, FC; `HB_F_MIDI_RT`) drives the sequencer, 6 clocks a step, and the top line shows EXT |
 
@@ -64,7 +73,7 @@ edited patterns (30 slots, 6.4 KB).
 
 ## Track sounds
 
-Each track has 12 sounds of its own, three for each of house, techno, ambient and industrial (`tools/sounds_def.py`,
+Each track has 22 sounds of its own: three for each of house, techno, ambient and industrial, then two from each artist's kit (`tools/sounds_def.py`,
 written for this port in the settings' own units; `tools/sounds.py` turns them into `dsq_sounds.h`). On the EDIT
 page, PRESETS sets the selected row's voice to the next or previous one and sounds it; only that voice's EDIT
 settings change (not its level, pan or send, nor the pattern). The bottom line names the sound, with a `*` once
@@ -104,7 +113,7 @@ Measured on a computer:
 Read from `DSQ-32.ens` and checked against a screenshot of the panel:
 
 - the labels, help texts, ranges and steps of its 152 knobs and 265 buttons;
-- the 30 snapshots;
+- the 30 snapshots (kept in `dsq32_presets.h`);
 - the sequencer's logic as its macros describe it: AddAccent, Swinger, the position shifter.
 
 The wiring inside the macros was not decoded. These are the assumptions, and where to change them:

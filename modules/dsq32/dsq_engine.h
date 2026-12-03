@@ -20,6 +20,7 @@ typedef struct {
     uint8_t p[NPARAM];
     uint32_t grid[8];
     uint8_t morph[NSTEP];
+    uint8_t bpm;                    /* the preset's tempo, 0: it keeps the one playing */
 } dsq_preset_t;
 
 extern dsq_preset_t dsq_cur;            /* what plays: the main loop edits it */

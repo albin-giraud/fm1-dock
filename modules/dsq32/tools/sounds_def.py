@@ -154,3 +154,129 @@ snd('CR', 'INDUS', 'Hiss Blast', P0=75, P1=72, INV=11.5, AM=1, AA=0, DA=40, NOIS
     FMD=400, A=0, D=45, ON=0.95, CUTN=70, RESN=0.6, AN=0, DN=50)
 snd('CR', 'INDUS', 'Clang', P0=64, P1=68, INV=13.5, FINE=0.6, AM=1, AA=0, DA=44, NOISE=0.1, CUT=34, RES=0.6,
     FMR=40, FMD=400, A=0, D=44, ON=0.1, CUTN=100, RESN=0.3, AN=0, DN=40)
+
+# ================================================================ artists' kits (two sounds a track each)
+# Inspired by the drum sounds of their records, rebuilt with this engine's voices: nothing sampled or copied.
+
+# ---- Kraftwerk: clean, dry electronic drums; noise snares, ticking hats, pitched synth toms, metal clangs
+snd('BD', 'KRAFTWERK', 'Robot Kick', P0=33, P1=33, PMD=900, FD0=15, FD1=18, WAV=0, CUT0=70, CUT1=60, RES=0.2,
+    FMD=600, DEC=33, SAT=2.5, CLIP=-1)
+snd('BD', 'KRAFTWERK', 'Boom', P0=30, P1=29, PMD=1400, FD0=20, FD1=22, WAV=0, CUT0=60, CUT1=55, RES=0.3, FMD=800,
+    DEC=37, SAT=3, CLIP=-1)
+snd('SD', 'KRAFTWERK', 'Noise Snare', P0=60, P1=62, PENV=1, NS=0, CUT0=120, CUT1=124, RES=0.1, FENV=3000, DEC0=27,
+    DEC1=25, NSBAL=0.85, SAT=3)
+snd('SD', 'KRAFTWERK', 'Zap Snare', P0=67, P1=70, PENV=4, NS=200, CUT0=105, CUT1=110, RES=0.5, FENV=2500, DEC0=28,
+    DEC1=27, NSBAL=0.4, SAT=3)
+snd('CH', 'KRAFTWERK', 'Tick', P=104, INV=7, NOISE=0.95, CUT=18, RES=0.2, FMD=0, A=0, D=11)
+snd('CH', 'KRAFTWERK', 'Chirp', P=108, INV=12, NOISE=0.3, CUT=10, RES=0.5, FMR=70, FMD=300, A=0, D=14)
+snd('OH', 'KRAFTWERK', 'Hiss', P=102, INV=7, NOISE=1, CUT=16, RES=0.2, FMD=0, A=6, D=29)
+snd('OH', 'KRAFTWERK', 'Breath', P=80, INV=7, NOISE=1, CUT=17, RES=0.5, FMR=-30, FMD=300, A=42, D=40)
+snd('T1', 'KRAFTWERK', 'Synth Tom', P0=69, P1=72, PENV=2.5, WAV=0, CUT0=75, CUT1=75, RES=0.3, FENV=1500, DEC=31,
+    SAT=2)
+snd('T1', 'KRAFTWERK', 'Pew', P0=84, P1=88, PENV=5, WAV=0.2, CUT0=90, CUT1=90, RES=0.2, FENV=1000, DEC=29, SAT=2)
+snd('T2', 'KRAFTWERK', 'Low Tom', P0=57, P1=54, PENV=2.5, WAV=0, CUT0=60, CUT1=60, RES=0.3, FENV=1200, DEC=33,
+    SAT=2)
+snd('T2', 'KRAFTWERK', 'Bleep', P0=79, P1=83, PENV=0.05, WAV=1, PW=0, CUT0=80, CUT1=80, RES=0.4, FENV=500, DEC=25,
+    SAT=1.5)
+snd('CR', 'KRAFTWERK', 'Clang', P0=66, P1=70, INV=6, FINE=0.1, AM=1, AA=0, DA=46, NOISE=0.05, CUT=25, RES=0.5,
+    FMR=24, FMD=60, A=0, D=44, ON=0.15, CUTN=100, RESN=0.3, AN=0, DN=38)
+snd('CR', 'KRAFTWERK', 'Anvil', P0=76, P1=73, INV=13, FINE=0, AM=1, AA=0, DA=38, NOISE=0, CUT=20, RES=0.5,
+    FMR=24, FMD=60, A=0, D=36, ON=0.05, CUTN=100, RESN=0.3, AN=0, DN=30)
+
+# ---- Einstuerzende Neubauten: struck metal, springs, drills and grinders, oil drums, sheets of steel
+snd('BD', 'NEUBAUTEN', 'Steel Kick', P0=30, P1=27, PMD=3500, FD0=14, FD1=18, WAV=1, CUT0=115, CUT1=100, RES=0.9,
+    FMD=4500, DEC=36, SAT=16, CLIP=0.5)
+snd('BD', 'NEUBAUTEN', 'Barrel', P0=26, P1=24, PMD=1500, FD0=22, FD1=25, WAV=0.5, CUT0=70, CUT1=60, RES=0.95,
+    FMD=2500, DEC=40, SAT=12, CLIP=0.8)
+snd('SD', 'NEUBAUTEN', 'Spring', P0=82, P1=86, PENV=3, NS=3500, CUT0=115, CUT1=125, RES=0.92, FENV=3500, DEC0=29,
+    DEC1=27, NSBAL=0.45, SAT=14)
+snd('SD', 'NEUBAUTEN', 'Scrap', P0=45, P1=47, PENV=5, NS=5000, CUT0=110, CUT1=127, RES=0.8, FENV=5000, DEC0=31,
+    DEC1=33, NSBAL=0.6, SAT=16)
+snd('CH', 'NEUBAUTEN', 'Drill', P=60, INV=1, FINE=0.5, NOISE=0.3, CUT=40, RES=0.6, FMR=88, FMD=500, A=2, D=26)
+snd('CH', 'NEUBAUTEN', 'Chain', P=80, INV=11, FINE=0.3, NOISE=0.5, CUT=30, RES=0.6, FMR=20, FMD=450, A=8, D=22)
+snd('OH', 'NEUBAUTEN', 'Grinder', P=70, INV=6.5, FINE=0.5, NOISE=0.7, CUT=35, RES=0.6, FMR=90, FMD=500, A=18, D=42)
+snd('OH', 'NEUBAUTEN', 'Steam', P=104, INV=7, NOISE=1, CUT=12, RES=0.5, FMR=60, FMD=500, A=30, D=40)
+snd('T1', 'NEUBAUTEN', 'Pipe', P0=66, P1=71, PENV=0.3, WAV=1, CUT0=85, CUT1=85, RES=0.95, FENV=2500, DEC=35, SAT=12)
+snd('T1', 'NEUBAUTEN', 'Girder', P0=54, P1=58, PENV=1.5, WAV=0.9, CUT0=70, CUT1=70, RES=0.97, FENV=4000, DEC=37,
+    SAT=16)
+snd('T2', 'NEUBAUTEN', 'Oil Drum', P0=41, P1=39, PENV=2, WAV=0.6, PW=0.5, CUT0=55, CUT1=55, RES=0.9, FENV=3500,
+    DEC=38, SAT=14)
+snd('T2', 'NEUBAUTEN', 'Tank Hit', P0=48, P1=45, PENV=4, WAV=1, PW=-0.6, CUT0=70, CUT1=70, RES=0.92, FENV=5000,
+    DEC=34, SAT=16)
+snd('CR', 'NEUBAUTEN', 'Sheet', P0=62, P1=58, INV=6.5, FINE=0.55, AM=1, AA=0, DA=52, NOISE=0.25, CUT=32, RES=0.6,
+    FMR=75, FMD=500, A=0, D=52, ON=0.35, CUTN=85, RESN=0.5, AN=0, DN=46)
+snd('CR', 'NEUBAUTEN', 'Collapse', P0=55, P1=52, INV=1, FINE=0.6, AM=1, AA=10, DA=55, NOISE=0.6, CUT=25, RES=0.5,
+    FMR=85, FMD=500, A=0, D=56, ON=0.6, CUTN=70, RESN=0.5, AN=0, DN=54)
+
+# ---- Joy Division: dry, tight, gated drums; a hissing spray for a hat, Syndrum sweeps, deep floor toms
+snd('BD', 'JOY DIV', 'Dry Kick', P0=37, P1=35, PMD=1800, FD0=11, FD1=13, WAV=0, CUT0=85, CUT1=80, RES=0.3,
+    FMD=2000, DEC=31.5, SAT=5, CLIP=-0.5)
+snd('BD', 'JOY DIV', 'Room Kick', P0=34, P1=32, PMD=1200, FD0=14, FD1=16, WAV=0, CUT0=70, CUT1=65, RES=0.4,
+    FMD=1200, DEC=34.5, SAT=4, CLIP=-1)
+snd('SD', 'JOY DIV', 'Gated Snare', P0=63, P1=65, PENV=1.2, NS=300, CUT0=108, CUT1=112, RES=0.35, FENV=3000,
+    DEC0=27.5, DEC1=26, NSBAL=0.55, SAT=9)
+snd('SD', 'JOY DIV', 'Hannett Snr', P0=58, P1=60, PENV=2, NS=0, CUT0=100, CUT1=105, RES=0.5, FENV=2500, DEC0=29,
+    DEC1=31, NSBAL=0.45, SAT=6)
+snd('CH', 'JOY DIV', 'Spray', P=106, INV=7, NOISE=1, CUT=14, RES=0.15, FMD=0, A=12, D=19)
+snd('CH', 'JOY DIV', 'Tight Hat', P=96, INV=7, NOISE=0.6, CUT=22, RES=0.35, FMD=0, A=0, D=14)
+snd('OH', 'JOY DIV', 'Wash Hat', P=98, INV=7, NOISE=0.7, CUT=18, RES=0.3, FMD=0, A=0, D=34)
+snd('OH', 'JOY DIV', 'Long Spray', P=106, INV=7, NOISE=1, CUT=12, RES=0.2, FMD=0, A=22, D=33)
+snd('T1', 'JOY DIV', 'Syndrum', P0=74, P1=77, PENV=5, WAV=0, CUT0=95, CUT1=95, RES=0.2, FENV=800, DEC=33, SAT=2)
+snd('T1', 'JOY DIV', 'Rack Tom', P0=62, P1=65, PENV=1.3, WAV=0.1, CUT0=60, CUT1=60, RES=0.35, FENV=1800, DEC=32.5,
+    SAT=4)
+snd('T2', 'JOY DIV', 'Floor Tom', P0=48, P1=46, PENV=1.6, WAV=0.1, CUT0=50, CUT1=50, RES=0.4, FENV=1800, DEC=35,
+    SAT=5)
+snd('T2', 'JOY DIV', 'Syn Low', P0=60, P1=57, PENV=5, WAV=0, CUT0=80, CUT1=80, RES=0.2, FENV=700, DEC=34, SAT=2)
+snd('CR', 'JOY DIV', 'Crash', P0=82, P1=79, INV=11.5, FINE=-0.28, AM=1, AA=0, DA=40, NOISE=0.35, CUT=18, RES=0.35,
+    FMR=24, FMD=60, A=0, D=44, ON=0.65, CUTN=100, RESN=0.3, AN=0, DN=45)
+snd('CR', 'JOY DIV', 'Ride', P0=86, P1=85, INV=19, FINE=0.2, AM=0.4, AA=0, DA=44, NOISE=0.15, CUT=18, RES=0.5,
+    FMR=24, FMD=60, A=0, D=46, ON=0.3, CUTN=105, RESN=0.3, AN=0, DN=40)
+
+# ---- Prince: a punchy drum machine kick, a tuned-up snare, tight hats, cowbell, claps, a pulse bass for the toms
+snd('BD', 'PRINCE', 'Linn Kick', P0=35, P1=34, PMD=2200, FD0=11, FD1=12, WAV=0, CUT0=95, CUT1=90, RES=0.25,
+    FMD=2500, DEC=32.5, SAT=4, CLIP=-0.6)
+snd('BD', 'PRINCE', 'Deep Linn', P0=32, P1=31, PMD=1600, FD0=14, FD1=15, WAV=0, CUT0=80, CUT1=75, RES=0.3,
+    FMD=1500, DEC=35, SAT=4, CLIP=-1)
+snd('SD', 'PRINCE', 'Linn Snare', P0=69, P1=72, PENV=1.4, NS=400, CUT0=115, CUT1=118, RES=0.3, FENV=3500, DEC0=30,
+    DEC1=28, NSBAL=0.55, SAT=7)
+snd('SD', 'PRINCE', 'Big Snare', P0=62, P1=64, PENV=2, NS=600, CUT0=112, CUT1=116, RES=0.35, FENV=4000, DEC0=33,
+    DEC1=31, NSBAL=0.6, SAT=6)
+snd('CH', 'PRINCE', 'Linn Hat', P=100, INV=7, NOISE=0.75, CUT=20, RES=0.3, FMD=0, A=0, D=14.5)
+snd('CH', 'PRINCE', 'Shaker', P=103, INV=7, NOISE=0.9, CUT=20, RES=0.2, FMD=0, A=16, D=19)
+snd('OH', 'PRINCE', 'Cowbell', P=73, INV=7, FINE=-0.2, NOISE=0, CUT=12, RES=0.4, FMD=0, A=0, D=27)
+snd('OH', 'PRINCE', 'Open Hat', P=100, INV=7, NOISE=0.65, CUT=20, RES=0.3, FMD=0, A=0, D=32)
+snd('T1', 'PRINCE', 'Linn Tom', P0=69, P1=72, PENV=0.9, WAV=0, CUT0=70, CUT1=70, RES=0.3, FENV=1500, DEC=31, SAT=3)
+snd('T1', 'PRINCE', 'Conga', P0=71, P1=74, PENV=0.3, WAV=0.1, CUT0=72, CUT1=72, RES=0.45, FENV=1000, DEC=28,
+    SAT=2.5)
+snd('T2', 'PRINCE', 'Low Tom', P0=60, P1=57, PENV=1, WAV=0, CUT0=60, CUT1=60, RES=0.3, FENV=1300, DEC=33, SAT=3)
+snd('T2', 'PRINCE', 'Pulse Bass', P0=40, P1=43, PENV=0.05, WAV=1, PW=-0.3, CUT0=45, CUT1=55, RES=0.7, FENV=2500,
+    DEC=33, SAT=5)
+snd('CR', 'PRINCE', 'Clap', P0=80, P1=80, INV=11.5, AM=0, AA=0, DA=30, NOISE=0.5, CUT=20, RES=0.3, FMR=24, FMD=60,
+    A=0, D=30, ON=1, CUTN=98, RESN=0.55, AN=3, DN=31.5)
+snd('CR', 'PRINCE', 'Crash', P0=84, P1=81, INV=11.5, FINE=-0.28, AM=1, AA=0, DA=40, NOISE=0.35, CUT=20, RES=0.35,
+    FMR=24, FMD=60, A=0, D=45, ON=0.7, CUTN=104, RESN=0.3, AN=0, DN=46)
+
+# ---- The Cure: roomy kick and snare, flanged hats, tribal floor toms, long washes
+snd('BD', 'THE CURE', 'Boom', P0=31, P1=30, PMD=1200, FD0=16, FD1=18, WAV=0, CUT0=65, CUT1=60, RES=0.35, FMD=900,
+    DEC=37, SAT=4, CLIP=-1)
+snd('BD', 'THE CURE', 'Tight Kick', P0=36, P1=34, PMD=1800, FD0=12, FD1=13, WAV=0, CUT0=85, CUT1=85, RES=0.3,
+    FMD=1800, DEC=32, SAT=5, CLIP=-1)
+snd('SD', 'THE CURE', 'Room Snare', P0=61, P1=63, PENV=1.5, NS=300, CUT0=104, CUT1=108, RES=0.3, FENV=3000,
+    DEC0=32, DEC1=30, NSBAL=0.55, SAT=6)
+snd('SD', 'THE CURE', 'Flange Snr', P0=66, P1=69, PENV=2.5, NS=0, CUT0=95, CUT1=105, RES=0.6, FENV=2000, DEC0=30,
+    DEC1=32, NSBAL=0.5, SAT=4)
+snd('CH', 'THE CURE', 'Flange Hat', P=99, INV=7, NOISE=0.65, CUT=20, RES=0.4, FMR=5, FMD=200, A=0, D=16)
+snd('CH', 'THE CURE', 'Shimmer', P=104, INV=7, NOISE=0.5, CUT=15, RES=0.5, FMR=10, FMD=350, A=0, D=20)
+snd('OH', 'THE CURE', 'Open Hat', P=98, INV=7, NOISE=0.6, CUT=20, RES=0.4, FMR=0, FMD=250, A=0, D=36)
+snd('OH', 'THE CURE', 'Swirl', P=95, INV=7, NOISE=0.8, CUT=16, RES=0.5, FMR=-15, FMD=400, A=10, D=42)
+snd('T1', 'THE CURE', 'Tribal Hi', P0=58, P1=61, PENV=1.2, WAV=0, CUT0=55, CUT1=55, RES=0.4, FENV=1800, DEC=35,
+    SAT=5)
+snd('T1', 'THE CURE', 'Synth Tom', P0=66, P1=69, PENV=3, WAV=0, CUT0=70, CUT1=70, RES=0.3, FENV=1200, DEC=33, SAT=2)
+snd('T2', 'THE CURE', 'Tribal Lo', P0=44, P1=42, PENV=1.4, WAV=0.1, CUT0=45, CUT1=45, RES=0.45, FENV=2000, DEC=38,
+    SAT=6)
+snd('T2', 'THE CURE', 'Mid Tom', P0=52, P1=50, PENV=1.2, WAV=0, CUT0=50, CUT1=50, RES=0.35, FENV=1500, DEC=35,
+    SAT=4)
+snd('CR', 'THE CURE', 'Wash', P0=78, P1=75, INV=11.5, FINE=-0.28, AM=1, AA=0, DA=46, NOISE=0.3, CUT=18, RES=0.4,
+    FMR=-10, FMD=200, A=0, D=52, ON=0.55, CUTN=95, RESN=0.35, AN=0, DN=52)
+snd('CR', 'THE CURE', 'Ride', P0=88, P1=86, INV=19, FINE=0.15, AM=0.3, AA=0, DA=46, NOISE=0.1, CUT=20, RES=0.5,
+    FMR=24, FMD=60, A=0, D=47, ON=0.2, CUTN=110, RESN=0.3, AN=0, DN=40)

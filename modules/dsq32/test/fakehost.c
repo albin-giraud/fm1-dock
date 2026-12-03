@@ -274,6 +274,18 @@ int main(void)
                SND_GENRE[SND_SD[2].genre], SND_SD[2].name, ok ? "yes" : "NO", k == preset_i ? "yes" : "NO", und ? "yes" : "NO");
         if (!ok || !und || k != preset_i) return 1;
     }
+    {   /* the artists' presets: the first one sets its tempo; SAVE keeps it in the bank with the tempo */
+        ev(HB_EV_BTN_DOWN | HB_BTN_SEQ, 0);                            /* off the EDIT page */
+        int32_t d = (int32_t)N_NI - (int32_t)preset_i;
+        ev(HB_EV_ENC | HB_ENC_PRESETS, d);
+        uint32_t t0 = bpm, k = preset_i;
+        ev(HB_EV_BTN_DOWN | HB_BTN_SAVE, 0);
+        shot("shot6d_artist.ppm");
+        printf("artist preset %u '%s': tempo %u (expect %u), saved in the bank as entry %d of %u (bank %u of %u bytes), "
+               "%u presets in the list\n", k, dsq_cur.name, t0, DSQ_ARTIST[0].bpm, ub_find(k), ub.n,
+               (unsigned)sizeof(user_bank_t), HB_BANK_MAX, (unsigned)NPRESET);
+        if (t0 != DSQ_ARTIST[0].bpm || ub_find(k) != 0) return 1;
+    }
     /* a MIDI clock at 100 BPM (24 a beat: 1102.5 frames apart), sent before each block as the host does */
     ev(HB_EV_BTN_DOWN | HB_BTN_PLAY, 0);        /* stop the internal clock */
     fh_midi(0xFA, 0, 0);

@@ -10,7 +10,7 @@ from params import V, GROUPS, index_of
 
 SPEC = {s[0]: s for s in V}
 VOICES = ['BD', 'SD', 'CH', 'OH', 'T1', 'T2', 'CR']
-GENRES = ['HOUSE', 'TECHNO', 'AMBIENT', 'INDUS']
+GENRES = ['HOUSE', 'TECHNO', 'AMBIENT', 'INDUS', 'KRAFTWERK', 'NEUBAUTEN', 'JOY DIV', 'PRINCE', 'THE CURE']
 
 S = {v: [] for v in VOICES}
 def snd(v, genre, name, **kw):
